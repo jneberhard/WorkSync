@@ -30,6 +30,12 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
+builder.Services.AddHttpClient<IContactNotificationService, ResendContactNotificationService>(
+    client =>
+    {
+        client.BaseAddress = new Uri("https://api.resend.com/");
+        client.Timeout = TimeSpan.FromSeconds(10);
+    });
 
 builder.Services.AddAuthentication(options =>
     {
@@ -294,12 +300,14 @@ app.MapPost("/Contact/Submit", async (
     [FromForm] string? privacyAccepted,
     [FromForm] string? website,
     ClaimsPrincipal principal,
-    ApplicationDbContext db) =>
+    ApplicationDbContext db,
+    IContactNotificationService notificationService,
+    CancellationToken cancellationToken) =>
 {
-    name = name.Trim();
+    name = CleanSingleLine(name);
     email = email.Trim().ToLowerInvariant();
-    company = company?.Trim() ?? "";
-    subject = subject.Trim();
+    company = CleanSingleLine(company ?? "");
+    subject = CleanSingleLine(subject);
     message = message.Trim();
 
     // Silently accept bot submissions that fill the hidden honeypot field.
@@ -331,7 +339,7 @@ app.MapPost("/Contact/Submit", async (
             ? parsedTenantId
             : null;
 
-    db.ContactMessages.Add(new ContactMessage
+    var contactMessage = new ContactMessage
     {
         Name = name,
         Email = email,
@@ -339,11 +347,18 @@ app.MapPost("/Contact/Submit", async (
         Subject = subject,
         Message = message,
         TenantId = tenantId
-    });
-    await db.SaveChangesAsync();
+    };
+    db.ContactMessages.Add(contactMessage);
+    await db.SaveChangesAsync(cancellationToken);
 
-    return ContactRedirect(
-        "Thank you. Your message has been received.", true);
+    var notificationSent = await notificationService.SendAsync(
+        contactMessage,
+        cancellationToken);
+
+    return ContactRedirect(notificationSent
+        ? "Thank you. Your message has been received and WorkSync support has been notified."
+        : "Thank you. Your message was saved in the WorkSync Contact Inbox. Email notification is temporarily unavailable.",
+        true);
 }).RequireRateLimiting("public-forms");
 
 app.MapPost("/SuperAdmin/ApproveTenant", async (
@@ -618,6 +633,14 @@ static IResult ContactRedirect(string message, bool succeeded)
     ]);
     return Results.LocalRedirect($"/contact{query}");
 }
+
+static string CleanSingleLine(string value) =>
+    string.Join(
+        ' ',
+        value.Split(
+            ['\r', '\n'],
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        .Trim();
 
 using (var scope = app.Services.CreateScope())
 {

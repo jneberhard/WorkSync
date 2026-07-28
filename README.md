@@ -8,7 +8,7 @@ Section 8 - CSE 325
 * Kim Kathleen Bown
 * Jean Rubin Oxeant
 * Mario Leo Junior Meza Mancilla
-* Daniel “Ezra” Rivera
+* Daniel "Ezra" Rivera
 * Charles Hemedi
 * Natnael Gashaw
 
@@ -18,6 +18,20 @@ Seed account passwords are supplied through deployment secrets and are never
 stored in source code. See `.env.example` for the required configuration names.
 If a seed account already exists, application startup does not reset its
 password, two-factor setting, or lockout state.
+
+## Contact email notifications
+
+Contact submissions are stored in the WorkSync database and sent to a private
+support inbox through Resend. Configure these server-side environment variables
+in Vercel:
+
+* `RESEND_API_KEY`: a Resend API key with sending access
+* `CONTACT_TO_EMAIL`: the private inbox that receives notifications
+* `CONTACT_FROM_EMAIL`: a sender using a domain verified in Resend
+
+The visitor's email address is used as Reply-To. If Resend is temporarily
+unavailable, the submission remains available to super users in the WorkSync
+Contact Inbox.
 
 ## Overview
 
@@ -29,7 +43,7 @@ The goal is to keep decisions and action items from getting lost in messages, me
 
 Company leaders often manage many projects and commitments at the same time. Workorders, meeting action items, assignments, deadlines, and follow-up discussions can easily become disconnected across tools.
 
-It is easy for something important to get missed if it only lives in a text thread, notebook, spreadsheet, or someone’s memory. WorkSync gives leaders a simple place to see what is open, who is assigned, what is overdue, and what has already been completed.
+It is easy for something important to get missed if it only lives in a text thread, notebook, spreadsheet, or someone's memory. WorkSync gives leaders a simple place to see what is open, who is assigned, what is overdue, and what has already been completed.
 
 ## Main Features
 
