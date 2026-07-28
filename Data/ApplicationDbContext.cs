@@ -11,6 +11,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<TenantRequest> TenantRequests => Set<TenantRequest>();
+    public DbSet<ContactMessage> ContactMessages => Set<ContactMessage>();
     public DbSet<Workorder> Workorders => Set<Workorder>();
     public DbSet<AssignmentItem> Assignments => Set<AssignmentItem>();
     public DbSet<FollowUpItem> FollowUpItems => Set<FollowUpItem>();
@@ -46,6 +47,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             .WithMany()
             .HasForeignKey(item => item.TenantId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<ContactMessage>()
+            .HasIndex(message => message.CreatedAtUtc);
 
         builder.Entity<Tenant>().HasData(
             new Tenant

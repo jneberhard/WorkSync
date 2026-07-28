@@ -107,7 +107,7 @@
                             }
                             else
                             {
-                                @* EAD-ONLY STANDARD DISPLAY ROW LAYOUT *@
+                                @* READ-ONLY STANDARD DISPLAY ROW LAYOUT *@
                                 <tr>
                                     <td class="px-4 fw-bold">@userModel.FirstName</td>
                                     <td>@userModel.LastName</td>
@@ -160,12 +160,15 @@
     private string? userIdToEdit;
     private UserDisplayModel? editingUser;
     private int? currentTenantId;
+    private string? currentUserId;
 
     protected override async Task OnInitializedAsync()
     {
         var principal =
             (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
-        currentTenantId = (await UserManager.GetUserAsync(principal))?.TenantId;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        currentTenantId = currentUser?.TenantId;
+        currentUserId = currentUser?.Id;
         await LoadUserRoster();
     }
 
@@ -196,7 +199,7 @@
         userRoster = temporaryRoster;
     }
 
-       private void StartEditingUser(UserDisplayModel user)
+    private void StartEditingUser(UserDisplayModel user)
     {
         statusMessage = null;
         errorMessage = null;
@@ -242,6 +245,12 @@
             return;
         }
 
+        if (targetUser.Id == currentUserId && editingUser.SelectedRole != "Admin")
+        {
+            errorMessage = "You cannot remove your own administrator role.";
+            return;
+        }
+
         targetUser.FirstName = editingUser.FirstName;
         targetUser.LastName = editingUser.LastName;
         targetUser.Email = editingUser.Email;
@@ -262,8 +271,28 @@
                 await RoleManager.CreateAsync(new IdentityRole(editingUser.SelectedRole));
             }
 
-            await UserManager.RemoveFromRolesAsync(targetUser, currentRoles);
-            await UserManager.AddToRoleAsync(targetUser, editingUser.SelectedRole);
+            var addRoleResult =
+                await UserManager.AddToRoleAsync(targetUser, editingUser.SelectedRole);
+            if (!addRoleResult.Succeeded)
+            {
+                errorMessage =
+                    $"Role Update Failure: {string.Join(" ", addRoleResult.Errors.Select(e => e.Description))}";
+                return;
+            }
+
+            var rolesToRemove =
+                currentRoles.Where(role => role != editingUser.SelectedRole).ToArray();
+            if (rolesToRemove.Length > 0)
+            {
+                var removeRoleResult =
+                    await UserManager.RemoveFromRolesAsync(targetUser, rolesToRemove);
+                if (!removeRoleResult.Succeeded)
+                {
+                    errorMessage =
+                        $"Role Update Failure: {string.Join(" ", removeRoleResult.Errors.Select(e => e.Description))}";
+                    return;
+                }
+            }
         }
 
         statusMessage = $"Successfully synchronized account details for profile: {editingUser.Email}";
@@ -291,6 +320,12 @@
         if (targetUser == null || targetUser.TenantId != currentTenantId)
         {
             errorMessage = "Error: Could not locate the selected user record in the database.";
+            return;
+        }
+
+        if (targetUser.Id == currentUserId)
+        {
+            errorMessage = "You cannot delete your own administrator account.";
             return;
         }
 

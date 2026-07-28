@@ -1,13 +1,8 @@
 @inherits LayoutComponentBase
 @using Microsoft.AspNetCore.Components.Authorization
-@using Microsoft.AspNetCore.Identity
-@using Microsoft.EntityFrameworkCore
-@using WorkSync.Data
-
 
 <div class="page">
     <div class="sidebar">
-        @* sidebar *@
         <NavMenu />
     </div>
 
@@ -17,7 +12,10 @@
                 <span class="top-row-title">WorkSync workspace</span>
                 <TenantIdentityDisplay />
             </div>
-            <NavLink href="/about">About</NavLink>
+            <nav class="top-row-links" aria-label="Information links">
+                <NavLink href="/about">About</NavLink>
+                <NavLink href="/contact">Contact</NavLink>
+            </nav>
         </div>
 
         <Breadcrumb />
@@ -30,16 +28,26 @@
 
 <footer class="app-footer px-4 py-3">
     <div class="footer-content">
-        <p class="footer-copy">© 2026 WorkSync. All rights reserved.</p>
-        <p class="footer-team">Adapted from by J. Eberhard from the class project called WardSync</p>
-        <p class="footer-team">Class Project Team members: James Eberhard · Kim Kathleen Brown · Jean Rubin Oxeant · Mario Leo Junior Meza Mancilla · Daniel 'Ezra' Rivera · Charles Hemedi · Natnael Gashaw</p>
+        <nav class="footer-links" aria-label="Footer links">
+            <a href="/user-guide">User Guide</a>
+            <a href="/contact">Contact</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/legal">Legal</a>
+        </nav>
+        <p class="footer-copy">&copy; 2026 WorkSync. All rights reserved.</p>
+        <p class="footer-team">Adapted by J. Eberhard from the class project called WardSync.</p>
+        <p class="footer-team">
+            Class Project Team members: James Eberhard &middot; Kim Kathleen Brown
+            &middot; Jean Rubin Oxeant &middot; Mario Leo Junior Meza Mancilla
+            &middot; Daniel 'Ezra' Rivera &middot; Charles Hemedi &middot; Natnael Gashaw
+        </p>
     </div>
 </footer>
 
-<div id="blazor-error-ui" data-nosnippet">
+<div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
     <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+    <span class="dismiss" aria-label="Dismiss">&times;</span>
 </div>
 
 <AuthorizeView Roles="Admin">

@@ -1,0 +1,66 @@
+@page "/SuperAdmin/ContactMessages"
+
+@using Microsoft.EntityFrameworkCore
+@using WorkSync.Data
+
+@attribute [Authorize(Roles = "SuperUser")]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+
+<PageTitle>Contact Inbox | WorkSync</PageTitle>
+
+<div class="container mt-4">
+    <h1>Contact Inbox</h1>
+    <p class="text-secondary">Messages submitted through the public WorkSync contact form.</p>
+
+    @if (messages.Count == 0)
+    {
+        <p class="empty-state">No contact messages have been submitted.</p>
+    }
+    else
+    {
+        <div class="contact-inbox">
+            @foreach (var message in messages)
+            {
+                <article class="card contact-inbox-item">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between gap-3 flex-wrap">
+                            <div>
+                                <h2 class="h5 mb-1">@message.Subject</h2>
+                                <p class="mb-1">
+                                    <strong>@message.Name</strong>
+                                    &lt;<a href="mailto:@message.Email">@message.Email</a>&gt;
+                                </p>
+                                @if (!string.IsNullOrWhiteSpace(message.Company))
+                                {
+                                    <p class="text-secondary mb-1">@message.Company</p>
+                                }
+                            </div>
+                            <div class="small text-secondary text-end">
+                                <div>@message.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm 'UTC'")</div>
+                                @if (message.TenantId is int tenantId)
+                                {
+                                    <div>Tenant @tenantId</div>
+                                }
+                            </div>
+                        </div>
+                        <p class="contact-inbox-message mb-0 mt-3">@message.Message</p>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<ContactMessage> messages = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        messages = await db.ContactMessages
+            .AsNoTracking()
+            .OrderByDescending(message => message.CreatedAtUtc)
+            .Take(200)
+            .ToListAsync();
+    }
+}

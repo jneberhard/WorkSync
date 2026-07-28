@@ -4,6 +4,7 @@
 @attribute [Authorize(Roles = "Admin,Leader")]
 @inject WorkSyncService Service
 @inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <h1>Create Follow-Up</h1>
 
@@ -59,10 +60,13 @@
         </div>
     </div>
 
-    <div class="form-check mb-3">
-        <InputCheckbox class="form-check-input" @bind-Value="followUpForm.IsConfidential" />
-        <label class="form-check-label">Confidential follow-up</label>
-    </div>
+    @if (isAdmin)
+    {
+        <div class="form-check mb-3">
+            <InputCheckbox class="form-check-input" @bind-Value="followUpForm.IsConfidential" />
+            <label class="form-check-label">Confidential follow-up</label>
+        </div>
+    }
 
     <InputTextArea @bind-Value="followUpForm.CompletionNotes" placeholder="Completion Notes" />
 
@@ -81,6 +85,13 @@
     };
 
     private string validationMessage = string.Empty;
+    private bool isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        isAdmin = authState.User.IsInRole("Admin");
+    }
 
     private async Task SaveFollowUp()
     {

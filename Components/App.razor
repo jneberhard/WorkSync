@@ -21,42 +21,7 @@
     <ReconnectModal />
     <script src="/blazor.web.js"></script>
     <script src="@Assets["Components/Account/Shared/PasskeySubmit.razor.js"]" type="module"></script>
-
-    <script>
-        // JS function to toggle password visibility on login and register pages
-        function togglePasswordVisibility(fieldId, buttonElement) {
-        const passwordField = document.getElementById(fieldId);
-        // Find the <i> icon inside the clicked button
-        const icon = buttonElement.querySelector('i');
-
-        if (passwordField && icon) {
-        if (passwordField.type === 'password') {
-        passwordField.type = 'text';
-        // Change icon to eye with a slash
-        icon.className = 'bi bi-eye-slash';
-        } else {
-        passwordField.type = 'password';
-        // Change icon back to regular eye
-        icon.className = 'bi bi-eye';
-        }
-        }
-        }
-
-        window.workSyncReports = {
-            copyText: async (text) => {
-                await navigator.clipboard.writeText(text);
-            },
-            downloadTextFile: (fileName, text) => {
-                const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = fileName;
-                link.click();
-                URL.revokeObjectURL(url);
-            }
-        };
-    </script>
+    <script src="/js/worksync.js"></script>
 </body>
 
 </html>

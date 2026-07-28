@@ -32,6 +32,12 @@ main {
     font-weight: 700;
 }
 
+.top-row-links {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
 .top-row ::deep a,
 .top-row ::deep .btn-link {
     color: #1d4f8f;

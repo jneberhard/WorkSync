@@ -1,5 +1,6 @@
 @page "/dashboard"
 @using System.Globalization
+@attribute [Authorize(Roles = "Admin")]
 @inject WorkSyncService Service
 
 <PageTitle>Dashboard</PageTitle>

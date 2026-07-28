@@ -1,4 +1,5 @@
 @page "/Account/Register"
+@attribute [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("public-forms")]
 
 @using System.ComponentModel.DataAnnotations
 @using System.Text
@@ -83,7 +84,7 @@
                     <button class="btn btn-outline-secondary"
                             type="button"
                             aria-label="Toggle password visibility"
-                            onclick="togglePasswordVisibility('password-field', this)">
+                            data-password-toggle="password-field">
                         <i class="bi bi-eye"></i>
                     </button>
                 </div>
@@ -106,7 +107,7 @@
                     <button class="btn btn-outline-secondary"
                             type="button"
                             aria-label="Toggle password visibility"
-                            onclick="togglePasswordVisibility('confirm-password-field', this)">
+                            data-password-toggle="confirm-password-field">
                         <i class="bi bi-eye"></i>
                     </button>
                 </div>
@@ -240,7 +241,7 @@
         public string Email { get; set; } = "";
 
         [Required]
-        [StringLength(100, ErrorMessage = "The {0} must be at least {2} and at max {1} characters long.", MinimumLength = 6)]
+        [StringLength(100, ErrorMessage = "The {0} must be at least {2} and at max {1} characters long.", MinimumLength = 8)]
         [DataType(DataType.Password)]
         [Display(Name = "Password")]
         public string Password { get; set; } = "";
@@ -251,33 +252,3 @@
         public string ConfirmPassword { get; set; } = "";
     }
 }
-
-@* Password visibility toggle script *@
-<script>
-    function togglePasswordVisibility(fieldIdOrElem, btnOrElem) {
-        const field = typeof fieldIdOrElem === 'string' ? document.getElementById(fieldIdOrElem) : fieldIdOrElem;
-        const btn = typeof btnOrElem === 'string' ? document.getElementById(btnOrElem) : btnOrElem;
-
-        if (!field || !btn) return;
-
-        if (field.type === 'password') {
-            field.type = 'text';
-            const icon = btn.querySelector && btn.querySelector('i');
-            if (icon) {
-                icon.classList.remove('bi-eye');
-                icon.classList.add('bi-eye-slash');
-            } else {
-                btn.textContent = btn.textContent.replace('Show', 'Hide');
-            }
-        } else {
-            field.type = 'password';
-            const icon = btn.querySelector && btn.querySelector('i');
-            if (icon) {
-                icon.classList.remove('bi-eye-slash');
-                icon.classList.add('bi-eye');
-            } else {
-                btn.textContent = btn.textContent.replace('Hide', 'Show');
-            }
-        }
-    }
-</script>

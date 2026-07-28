@@ -1,0 +1,121 @@
+@page "/user-guide"
+
+<PageTitle>User Guide | WorkSync</PageTitle>
+
+<div class="info-page">
+    <header class="info-page-header">
+        <p class="section-kicker">Help center</p>
+        <h1>WorkSync User Guide</h1>
+        <p>
+            Learn how to join a company workspace, manage assignments and
+            follow-up items, and administer users and tenants.
+        </p>
+    </header>
+
+    <nav class="info-page-toc" aria-label="User guide sections">
+        <a href="#getting-started">Getting started</a>
+        <a href="#roles">User roles</a>
+        <a href="#daily-work">Daily work</a>
+        <a href="#tenant-admin">Tenant administrators</a>
+        <a href="#super-user">Super users</a>
+        <a href="#account-help">Account help</a>
+    </nav>
+
+    <section id="getting-started">
+        <h2>Getting started</h2>
+        <ol>
+            <li>Ask your company administrator for the tenant ID.</li>
+            <li>Select <strong>Register</strong> and enter that tenant ID, your name, email, and password.</li>
+            <li>Confirm your email if email delivery is configured for your deployment.</li>
+            <li>Wait for a company administrator to approve your account and assign your role.</li>
+            <li>Sign in from the WorkSync login page.</li>
+        </ol>
+        <p>
+            If your company does not have a workspace, use
+            <a href="/Account/RequestTenant">Request a new company tenant</a>.
+            The person submitting the request becomes the company administrator
+            after a super user approves the tenant.
+        </p>
+    </section>
+
+    <section id="roles">
+        <h2>User roles</h2>
+        <div class="info-card-grid">
+            <article>
+                <h3>Viewer</h3>
+                <p>Can view the employee directory and other features specifically made available to viewers.</p>
+            </article>
+            <article>
+                <h3>Leader</h3>
+                <p>Can manage assignments and follow-up items, review reports, and view employees.</p>
+            </article>
+            <article>
+                <h3>Admin</h3>
+                <p>Can manage the tenant workspace, workorders, users, roles, approvals, and reports.</p>
+            </article>
+            <article>
+                <h3>Super User</h3>
+                <p>Operates WorkSync across tenants, approves tenant requests, and archives or restores workspaces.</p>
+            </article>
+        </div>
+    </section>
+
+    <section id="daily-work">
+        <h2>Daily work</h2>
+        <h3>Assignments</h3>
+        <p>
+            Use Assignments to record an owner, department, due date, priority,
+            status, description, and notes. Open an assignment to review details,
+            edit it, delete it, or add its due date to a calendar.
+        </p>
+
+        <h3>Follow-up items</h3>
+        <p>
+            Use Follow-Up to record decisions and next actions from meetings.
+            Confidential follow-up items are visible only to tenant
+            administrators and should be used sparingly.
+        </p>
+
+        <h3>Workorders and reports</h3>
+        <p>
+            Admins can track workorders. Admins and leaders can use Reports to
+            review open, overdue, and completed work before team meetings.
+        </p>
+    </section>
+
+    <section id="tenant-admin">
+        <h2>Tenant administrator tasks</h2>
+        <ul>
+            <li>Give the six-digit tenant ID only to people who should request access.</li>
+            <li>Review pending users under <strong>Approve Users</strong>.</li>
+            <li>Assign the minimum role each person needs.</li>
+            <li>Review the active roster regularly and remove accounts that no longer need access.</li>
+            <li>Ask users to keep their passwords private and unique to WorkSync.</li>
+        </ul>
+    </section>
+
+    <section id="super-user">
+        <h2>Super user tasks</h2>
+        <ul>
+            <li>Review tenant requests and verify the requesting organization before approval.</li>
+            <li>Approving a request creates the tenant and activates its administrator account.</li>
+            <li>Archive an unpaid or paused tenant to block access without deleting data.</li>
+            <li>Restore an archived tenant when access should resume.</li>
+            <li>Use permanent removal only when the tenant and all related data must be deleted.</li>
+            <li>Review messages submitted through the Contact page.</li>
+        </ul>
+    </section>
+
+    <section id="account-help">
+        <h2>Account and sign-in help</h2>
+        <p>
+            Five failed password attempts lock the account temporarily. Wait
+            fifteen minutes before trying again or use the password-recovery
+            option if email delivery is configured. If your workspace is
+            archived, contact your company administrator.
+        </p>
+        <p>
+            Need more help? <a href="/contact">Send a message through the contact form</a>.
+        </p>
+    </section>
+</div>

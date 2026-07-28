@@ -18,6 +18,13 @@ public static class IdentitySeedData
         var db =
             scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
+        var configuration =
+            scope.ServiceProvider.GetRequiredService<IConfiguration>();
+
+        var logger =
+            scope.ServiceProvider.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("IdentitySeedData");
+
         string[] roles = ["SuperUser", "Admin", "Leader", "Viewer"];
 
         foreach (var role in roles)
@@ -35,47 +42,57 @@ public static class IdentitySeedData
             await CreateUserIfMissing(
                 userManager,
                 "admin@worksync.com",
-                "Admin123!",
+                configuration["SeedUsers:AdminPassword"],
                 "Admin",
                 tenantId: 3735930,
-                enforcePassword: true);
+                logger: logger);
 
             await CreateUserIfMissing(
                 userManager,
                 "leader@worksync.com",
-                "Leader123!",
+                configuration["SeedUsers:LeaderPassword"],
                 "Leader",
-                tenantId: 3735930);
+                tenantId: 3735930,
+                logger: logger);
 
             await CreateUserIfMissing(
                 userManager,
                 "viewer@worksync.com",
-                "Viewer123!",
+                configuration["SeedUsers:ViewerPassword"],
                 "Viewer",
-                tenantId: 3735930);
+                tenantId: 3735930,
+                logger: logger);
         }
 
         await CreateUserIfMissing(
             userManager,
             "superuser@worksync.com",
-            "SuperUser123!",
+            configuration["SeedUsers:SuperUserPassword"],
             "SuperUser",
             tenantId: null,
-            enforcePassword: true);
+            logger: logger);
     }
 
     private static async Task CreateUserIfMissing(
         UserManager<ApplicationUser> userManager,
         string email,
-        string password,
+        string? initialPassword,
         string role,
         int? tenantId,
-        bool enforcePassword = false)
+        ILogger logger)
     {
         var user = await userManager.FindByEmailAsync(email);
 
         if (user == null)
         {
+            if (string.IsNullOrWhiteSpace(initialPassword))
+            {
+                logger.LogWarning(
+                    "Seed user {Email} does not exist. Set its SeedUsers password configuration to create it.",
+                    email);
+                return;
+            }
+
             user = new ApplicationUser
             {
                 UserName = email,
@@ -85,7 +102,7 @@ public static class IdentitySeedData
                 TenantId = tenantId
             };
 
-            var result = await userManager.CreateAsync(user, password);
+            var result = await userManager.CreateAsync(user, initialPassword);
 
             if (!result.Succeeded)
             {
@@ -117,26 +134,9 @@ public static class IdentitySeedData
                 userNeedsUpdate = true;
             }
 
-            // Keep the requested production admin account usable with its
-            // documented password-only credentials.
-            if (enforcePassword &&
-                !string.Equals(user.UserName, email, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(user.UserName, email, StringComparison.OrdinalIgnoreCase))
             {
                 user.UserName = email;
-                userNeedsUpdate = true;
-            }
-
-            if (enforcePassword && user.TwoFactorEnabled)
-            {
-                user.TwoFactorEnabled = false;
-                userNeedsUpdate = true;
-            }
-
-            if (enforcePassword &&
-                (user.LockoutEnd is not null || user.AccessFailedCount != 0))
-            {
-                user.LockoutEnd = null;
-                user.AccessFailedCount = 0;
                 userNeedsUpdate = true;
             }
 
@@ -147,13 +147,6 @@ public static class IdentitySeedData
                     $"update user {email}");
             }
 
-            if (enforcePassword && !await userManager.CheckPasswordAsync(user, password))
-            {
-                var resetToken = await userManager.GeneratePasswordResetTokenAsync(user);
-                EnsureSucceeded(
-                    await userManager.ResetPasswordAsync(user, resetToken, password),
-                    $"reset password for {email}");
-            }
         }
 
         if (!await userManager.IsInRoleAsync(user, role))

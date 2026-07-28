@@ -36,6 +36,13 @@ public class WorkSyncService(
         return tenantId;
     }
 
+    private async Task<bool> IsAdminAsync()
+    {
+        var user = httpContextAccessor.HttpContext?.User ??
+            (await authenticationStateProvider.GetAuthenticationStateAsync()).User;
+        return user.IsInRole("Admin");
+    }
+
     public void Dispose() => db.Dispose();
 
     // =========================
@@ -167,21 +174,34 @@ public class WorkSyncService(
     public async Task<List<FollowUpItem>> GetFollowUpsAsync()
     {
         var tenantId = await GetTenantIdAsync();
-        return await db.FollowUpItems.Where(item => item.TenantId == tenantId).ToListAsync();
+        var isAdmin = await IsAdminAsync();
+        return await db.FollowUpItems
+            .Where(item =>
+                item.TenantId == tenantId &&
+                (isAdmin || !item.IsConfidential))
+            .ToListAsync();
     }
 
     // Retrieve a follow-up item by ID
     public async Task<FollowUpItem?> GetFollowUpByIdAsync(int id)
     {
         var tenantId = await GetTenantIdAsync();
+        var isAdmin = await IsAdminAsync();
         return await db.FollowUpItems
-            .SingleOrDefaultAsync(item => item.Id == id && item.TenantId == tenantId);
+            .SingleOrDefaultAsync(item =>
+                item.Id == id &&
+                item.TenantId == tenantId &&
+                (isAdmin || !item.IsConfidential));
     }
 
     // Add a new follow-up item
     public async Task AddFollowUpAsync(FollowUpItem followUp)
     {
         followUp.TenantId = await GetTenantIdAsync();
+        if (!await IsAdminAsync())
+        {
+            followUp.IsConfidential = false;
+        }
         db.FollowUpItems.Add(followUp);
         await db.SaveChangesAsync();
     }
@@ -190,8 +210,12 @@ public class WorkSyncService(
     public async Task UpdateFollowUpAsync(FollowUpItem followUp)
     {
         var tenantId = await GetTenantIdAsync();
+        var isAdmin = await IsAdminAsync();
         var existingFollowUp = await db.FollowUpItems
-            .SingleOrDefaultAsync(item => item.Id == followUp.Id && item.TenantId == tenantId);
+            .SingleOrDefaultAsync(item =>
+                item.Id == followUp.Id &&
+                item.TenantId == tenantId &&
+                (isAdmin || !item.IsConfidential));
 
         if (existingFollowUp != null)
         {
@@ -201,7 +225,7 @@ public class WorkSyncService(
             existingFollowUp.RelatedProject = followUp.RelatedProject;
             existingFollowUp.DueDate = followUp.DueDate;
             existingFollowUp.Status = followUp.Status;
-            existingFollowUp.IsConfidential = followUp.IsConfidential;
+            existingFollowUp.IsConfidential = isAdmin && followUp.IsConfidential;
             existingFollowUp.CompletionNotes = followUp.CompletionNotes;
 
             await db.SaveChangesAsync();
@@ -212,8 +236,12 @@ public class WorkSyncService(
     public async Task DeleteFollowUpAsync(int id)
     {
         var tenantId = await GetTenantIdAsync();
+        var isAdmin = await IsAdminAsync();
         var followUp = await db.FollowUpItems
-            .SingleOrDefaultAsync(item => item.Id == id && item.TenantId == tenantId);
+            .SingleOrDefaultAsync(item =>
+                item.Id == id &&
+                item.TenantId == tenantId &&
+                (isAdmin || !item.IsConfidential));
 
         if (followUp != null)
         {

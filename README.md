@@ -12,16 +12,12 @@ Section 8 - CSE 325
 * Charles Hemedi
 * Natnael Gashaw
 
-## Demo Accounts
+## Initial Accounts
 
-These accounts are for demonstration and testing only.
-
-| Role       | Username                                                | Password      | Tenant |
-| ---------- | ------------------------------------------------------- | ------------- | ------ |
-| Super User | [superuser@worksync.com](mailto:superuser@worksync.com) | SuperUser123! | System |
-| Admin      | [admin@worksync.com](mailto:admin@worksync.com)         | Admin123!     | Brainstormers (`3735930`) |
-| Leader     | [leader@worksync.com](mailto:leader@worksync.com)       | Leader123!    | Brainstormers (`3735930`) |
-| Viewer     | [viewer@worksync.com](mailto:viewer@worksync.com)       | Viewer123!    | Brainstormers (`3735930`) |
+Seed account passwords are supplied through deployment secrets and are never
+stored in source code. See `.env.example` for the required configuration names.
+If a seed account already exists, application startup does not reset its
+password, two-factor setting, or lockout state.
 
 ## Overview
 

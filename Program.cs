@@ -5,13 +5,17 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using System.Threading.RateLimiting;
 using WorkSync.Components;
 using WorkSync.Components.Account;
 using WorkSync.Data;
 using WorkSync.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port)
 {
@@ -34,6 +38,38 @@ builder.Services.AddAuthentication(options =>
     })
     .AddIdentityCookies();
 
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
+        await context.HttpContext.Response.WriteAsync(
+            "Too many requests. Please wait before trying again.",
+            cancellationToken);
+    };
+    options.AddPolicy("public-forms", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.AddPolicy("authentication", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
+
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException(
         "A PostgreSQL connection string is required. Set ConnectionStrings__DefaultConnection.");
@@ -51,6 +87,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders =
         ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
 });
@@ -60,6 +97,12 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
     {
         options.SignIn.RequireConfirmedAccount = true;
+        options.User.RequireUniqueEmail = true;
+        options.Password.RequiredLength = 8;
+        options.Password.RequiredUniqueChars = 4;
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
         options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
     })
     .AddRoles<IdentityRole>()
@@ -67,6 +110,22 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddSignInManager()
     .AddClaimsPrincipalFactory<TenantClaimsPrincipalFactory>()
     .AddDefaultTokenProviders();
+
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    options.SlidingExpiration = true;
+});
+
+builder.Services.AddAntiforgery(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
 
 builder.Services.Configure<SecurityStampValidatorOptions>(options =>
     options.ValidationInterval = TimeSpan.FromMinutes(1));
@@ -94,8 +153,29 @@ else
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    headers["Permissions-Policy"] =
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+    headers["Cross-Origin-Opener-Policy"] = "same-origin";
+    headers["Content-Security-Policy"] =
+        "default-src 'self'; " +
+        "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; " +
+        "form-action 'self'; img-src 'self' data:; " +
+        "script-src 'self'; " +
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
+        "font-src 'self' https://cdn.jsdelivr.net data:; " +
+        "connect-src 'self' ws: wss:;";
+
+    await next();
+});
+
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
@@ -128,8 +208,12 @@ app.MapPost("/Account/RequestTenant", async (
     adminEmail = adminEmail.Trim().ToLowerInvariant();
 
     if (string.IsNullOrWhiteSpace(companyName) ||
+        companyName.Length > 120 ||
         string.IsNullOrWhiteSpace(firstName) ||
+        firstName.Length > 50 ||
         string.IsNullOrWhiteSpace(lastName) ||
+        lastName.Length > 50 ||
+        adminEmail.Length > 256 ||
         !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(adminEmail))
     {
         return RequestTenantRedirect(
@@ -151,7 +235,7 @@ app.MapPost("/Account/RequestTenant", async (
     if (alreadyExists)
     {
         return RequestTenantRedirect(
-            "An account or tenant request already exists for that administrator email.");
+            "If this email is eligible and no request already exists, the tenant request will be submitted for review.");
     }
 
     var adminUser = new ApplicationUser
@@ -199,7 +283,68 @@ app.MapPost("/Account/RequestTenant", async (
 
     return RequestTenantRedirect(
         "Your administrator account and tenant request were submitted. You can sign in after the super user approves them.");
-});
+}).RequireRateLimiting("public-forms");
+
+app.MapPost("/Contact/Submit", async (
+    [FromForm] string name,
+    [FromForm] string email,
+    [FromForm] string? company,
+    [FromForm] string subject,
+    [FromForm] string message,
+    [FromForm] string? privacyAccepted,
+    [FromForm] string? website,
+    ClaimsPrincipal principal,
+    ApplicationDbContext db) =>
+{
+    name = name.Trim();
+    email = email.Trim().ToLowerInvariant();
+    company = company?.Trim() ?? "";
+    subject = subject.Trim();
+    message = message.Trim();
+
+    // Silently accept bot submissions that fill the hidden honeypot field.
+    if (!string.IsNullOrWhiteSpace(website))
+    {
+        return ContactRedirect(
+            "Thank you. Your message has been received.", true);
+    }
+
+    var emailIsValid =
+        new System.ComponentModel.DataAnnotations.EmailAddressAttribute()
+            .IsValid(email);
+    if (name.Length is < 1 or > 100 ||
+        !emailIsValid ||
+        email.Length > 256 ||
+        company.Length > 120 ||
+        subject.Length is < 1 or > 120 ||
+        message.Length is < 10 or > 2000 ||
+        !string.Equals(privacyAccepted, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        return ContactRedirect(
+            "Please complete every required field, accept the privacy notice, and keep the message between 10 and 2,000 characters.",
+            false);
+    }
+
+    int? tenantId = int.TryParse(
+        principal.FindFirst("tenant_id")?.Value,
+        out var parsedTenantId)
+            ? parsedTenantId
+            : null;
+
+    db.ContactMessages.Add(new ContactMessage
+    {
+        Name = name,
+        Email = email,
+        Company = company,
+        Subject = subject,
+        Message = message,
+        TenantId = tenantId
+    });
+    await db.SaveChangesAsync();
+
+    return ContactRedirect(
+        "Thank you. Your message has been received.", true);
+}).RequireRateLimiting("public-forms");
 
 app.MapPost("/SuperAdmin/ApproveTenant", async (
     [FromForm] int requestId,
@@ -464,6 +609,16 @@ static IResult RequestTenantRedirect(string message)
     return Results.LocalRedirect($"/Account/RequestTenant{query}");
 }
 
+static IResult ContactRedirect(string message, bool succeeded)
+{
+    var query = QueryString.Create(
+    [
+        new KeyValuePair<string, string?>("message", message),
+        new KeyValuePair<string, string?>("succeeded", succeeded.ToString())
+    ]);
+    return Results.LocalRedirect($"/contact{query}");
+}
+
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -495,6 +650,6 @@ app.MapGet("/assignments/calendar/{id:int}", async (
         System.Text.Encoding.UTF8.GetBytes(calendarContent),
         "text/calendar",
         fileName);
-});
+}).RequireAuthorization(policy => policy.RequireRole("Admin", "Leader"));
 
 app.Run();

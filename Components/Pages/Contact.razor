@@ -1,0 +1,85 @@
+@page "/contact"
+
+<PageTitle>Contact | WorkSync</PageTitle>
+
+<div class="info-page contact-page">
+    <header class="info-page-header">
+        <p class="section-kicker">Support</p>
+        <h1>Contact WorkSync</h1>
+        <p>
+            Ask a question, report a problem, or request help with a tenant
+            workspace. Do not include passwords or highly sensitive information.
+        </p>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(Message))
+    {
+        <div class="alert @(Succeeded ? "alert-success" : "alert-danger")"
+             role="status">
+            @Message
+        </div>
+    }
+
+    <form action="/Contact/Submit" method="post" class="contact-form">
+        <AntiforgeryToken />
+
+        <div class="form-floating">
+            <input class="form-control" id="contact-name" name="name"
+                   maxlength="100" required autocomplete="name"
+                   placeholder="Your name" />
+            <label for="contact-name">Name</label>
+        </div>
+
+        <div class="form-floating">
+            <input class="form-control" id="contact-email" name="email"
+                   type="email" maxlength="256" required autocomplete="email"
+                   placeholder="name@example.com" />
+            <label for="contact-email">Email</label>
+        </div>
+
+        <div class="form-floating">
+            <input class="form-control" id="contact-company" name="company"
+                   maxlength="120" autocomplete="organization"
+                   placeholder="Company" />
+            <label for="contact-company">Company (optional)</label>
+        </div>
+
+        <div class="form-floating">
+            <input class="form-control" id="contact-subject" name="subject"
+                   maxlength="120" required placeholder="Subject" />
+            <label for="contact-subject">Subject</label>
+        </div>
+
+        <div class="form-floating">
+            <textarea class="form-control contact-message" id="contact-message"
+                      name="message" minlength="10" maxlength="2000" required
+                      placeholder="How can we help?"></textarea>
+            <label for="contact-message">Message</label>
+        </div>
+
+        <div class="contact-honeypot" aria-hidden="true">
+            <label for="contact-website">Website</label>
+            <input id="contact-website" name="website" tabindex="-1"
+                   autocomplete="off" />
+        </div>
+
+        <div class="form-check">
+            <input class="form-check-input" id="contact-privacy"
+                   name="privacyAccepted" type="checkbox" value="true" required />
+            <label class="form-check-label" for="contact-privacy">
+                I understand that WorkSync will use this information to respond
+                to my request as described in the <a href="/privacy">Privacy Policy</a>.
+            </label>
+        </div>
+
+        <button class="btn btn-primary" type="submit">Send message</button>
+    </form>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "message")]
+    private string? Message { get; set; }
+
+    [SupplyParameterFromQuery(Name = "succeeded")]
+    private bool Succeeded { get; set; }
+}
