@@ -1,0 +1,71 @@
+using Npgsql;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using WorkSync.Data;
+using WorkSync.Models;
+using WorkSync.Services;
+
+var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WORKSYNC_QA_CONNECTION"));
+if (connection.Host is not ("localhost" or "127.0.0.1" or "::1") || connection.Database?.StartsWith("worksync_qa", StringComparison.Ordinal) != true)
+    throw new Exception("Use a new local disposable worksync_qa database only.");
+var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+    .UseNpgsql(connection.ConnectionString, npgsql => npgsql.EnableRetryOnFailure()).Options;
+var factory = new Factory(options);
+await using var db = factory.CreateDbContext();
+await db.Database.EnsureCreatedAsync();
+var tenants = new[] { new Tenant { Id=18761, Name="QA A", AdminEmail="adminA@example.invalid", IsApproved=true, IsActive=true, CreatedAtUtc=DateTime.UtcNow, ApprovedAtUtc=DateTime.UtcNow },
+                      new Tenant { Id=18762, Name="QA B", AdminEmail="adminB@example.invalid", IsApproved=true, IsActive=true, CreatedAtUtc=DateTime.UtcNow, ApprovedAtUtc=DateTime.UtcNow } };
+db.AddRange(tenants);
+foreach (var role in new [] { "Admin", "Leader", "Viewer" })
+    db.Roles.Add(new IdentityRole { Id = role, Name=role, NormalizedName=role.ToUpperInvariant() });
+var viewer = new ApplicationUser { Id="viewerA", TenantId=18761, FirstName="QA", LastName="Owner", IsApproved=true, EmailConfirmed=true, Email="viewer-a@example.invalid", NormalizedEmail="VIEWER-A@EXAMPLE.INVALID", UserName="viewer-a@example.invalid", NormalizedUserName="VIEWER-A@EXAMPLE.INVALID" };
+var leader = new ApplicationUser { Id="leaderA", TenantId=18761, FirstName="Other", LastName="Person", IsApproved=true, EmailConfirmed=true, Email="leader-a@example.invalid", NormalizedEmail="LEADER-A@EXAMPLE.INVALID", UserName="leader-a@example.invalid", NormalizedUserName="LEADER-A@EXAMPLE.INVALID" };
+db.AddRange(viewer, leader);
+db.AddRange(new IdentityUserRole<string> { UserId=viewer.Id, RoleId="Viewer"}, new IdentityUserRole<string> { UserId=leader.Id, RoleId="Leader"});
+AssignmentItem Make(string title, int tenant, string owner) => new() { TenantId=tenant, Title=title, Description="Test", AssignedOwner=owner, Department="QA", DueDate=DateTime.UtcNow.Date, Status="Open" };
+var ownEmail=Make("email",18761," viewer-a@example.invalid ");
+var ownName=Make("name",18761,"QA Owner");
+var notOwn=Make("other",18761,"QA Owner Jr");
+var cross=Make("cross",18762,"viewer-a@example.invalid");
+db.AddRange(ownEmail, ownName, notOwn, cross);
+var privateItem=new FollowUpItem { TenantId=18761, FollowUpItemTitle="private", AssignedOwner="QA Owner", IsConfidential=true, MeetingDate=DateTime.UtcNow.Date, DueDate=DateTime.UtcNow.Date };
+var workOrder=new Workorder { TenantId=18761, Title="work", AssignedEmployee="QA Owner", Department="QA" };
+db.AddRange(privateItem,workOrder);
+await db.SaveChangesAsync();
+var auth = new FakeAuth();
+auth.Change(viewer,"Viewer");
+var service=new PersonalWorkService(factory, auth);
+void Assert(bool b,string message) { if (!b) throw new Exception("FAILED: "+message); Console.WriteLine("PASS "+message); }
+var cards = await service.GetCardsAsync();
+Assert(cards.Select(x=>x.Title).SequenceEqual(new[]{"email","name","work"}) || cards.Select(x=>x.Title).ToHashSet().SetEquals(new[]{"email","name","work"}),"viewer sees exactly their three nonconfidential tasks");
+Assert(await service.SetStatusAsync(PersonalWorkKind.Assignment, ownEmail.Id,"Completed","Open"),"viewer completes own email assignment");
+Assert(!await service.SetStatusAsync(PersonalWorkKind.Assignment, ownEmail.Id,"Open","Open"),"stale status cannot overwrite completion");
+Assert(!await service.SetStatusAsync(PersonalWorkKind.Assignment, notOwn.Id,"Completed","Open"),"cannot update other owner");
+Assert(!await service.SetStatusAsync(PersonalWorkKind.Assignment, cross.Id,"Completed","Open"),"cannot update other tenant");
+Assert(!await service.SetStatusAsync(PersonalWorkKind.FollowUp, privateItem.Id,"Completed","Open"),"confidential followup not writeable");
+try { await service.GetCardsAsync(teamBoard:true); throw new Exception("board allowed"); }
+catch (UnauthorizedAccessException) { Console.WriteLine("PASS viewer denied team board"); }
+try { await service.SetStatusAsync(PersonalWorkKind.Assignment, notOwn.Id,"Completed","Open",teamBoard:true); throw new Exception("update allowed"); }
+catch (UnauthorizedAccessException) { Console.WriteLine("PASS viewer cannot bypass personal board scope"); }
+auth.Change(leader,"Leader");
+cards=await service.GetCardsAsync(teamBoard:true);
+Assert(cards.Count==3 && cards.All(x=>x.Id!=cross.Id),"leader sees only tenant board");
+Assert(await service.SetStatusAsync(PersonalWorkKind.Assignment, notOwn.Id,"In Progress","Open",teamBoard:true),"leader can move team assignment");
+Assert(!await service.SetStatusAsync(PersonalWorkKind.Assignment, cross.Id,"Completed","Open",teamBoard:true),"leader cannot move cross-tenant assignment");
+await db.Entry(ownEmail).ReloadAsync();
+Assert(ownEmail.Status=="Completed" && ownEmail.CompletionDate==DateTime.UtcNow.Date,"completion date stored midnight UTC");
+db.Add(new Member { TenantId=18761, FirstName="QA", LastName="Owner", Email="different@example.invalid", Department="QA" });
+await db.SaveChangesAsync();
+auth.Change(viewer,"Viewer");
+cards=await service.GetCardsAsync();
+Assert(cards.Count==1 && cards.Single().Id==ownEmail.Id,"ambiguous name no longer exposes other employee's tasks");
+Console.WriteLine("All My Work service checks passed.");
+sealed class Factory(DbContextOptions<ApplicationDbContext> options) : IDbContextFactory<ApplicationDbContext> { public ApplicationDbContext CreateDbContext()=>new(options); }
+sealed class FakeAuth : AuthenticationStateProvider
+{
+    private ClaimsPrincipal principal = new();
+    public void Change(ApplicationUser user,string role) => principal=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim(ClaimTypes.NameIdentifier,user.Id),new Claim("tenant_id",user.TenantId!.Value.ToString()),new Claim(ClaimTypes.Role,role)},"qa"));
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()=>Task.FromResult(new AuthenticationState(principal));
+}

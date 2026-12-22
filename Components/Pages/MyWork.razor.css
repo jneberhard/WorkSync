@@ -1,0 +1,9 @@
+.work-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
+.work-toolbar select, .work-card-controls select { max-width: 100%; padding: .45rem; border-radius: .35rem; border: 1px solid #7d8899; }
+.work-list { display: grid; gap: .75rem; }
+.work-card { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem; border: 1px solid #b8c4d2; border-radius: .6rem; background: #fff; color: #203045; }
+.work-card h2 { font-size: 1.1rem; margin: .25rem 0; }
+.work-card p { margin: .25rem 0; }
+.type-label { font-size: .8rem; font-weight: 700; color: #344b68; text-transform: uppercase; }
+.work-card-controls { display: grid; gap: .25rem; min-width: 10rem; }
+.overdue { color: #a42027; font-weight: 700; }

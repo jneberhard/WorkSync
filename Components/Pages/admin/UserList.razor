@@ -9,6 +9,7 @@
 @inject UserManager<ApplicationUser> UserManager
 @inject RoleManager<IdentityRole> RoleManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
 
 <PageTitle>User Directory | WorkSync</PageTitle>
 
@@ -164,16 +165,33 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var principal =
-            (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
-        var currentUser = await UserManager.GetUserAsync(principal);
-        currentTenantId = currentUser?.TenantId;
-        currentUserId = currentUser?.Id;
         await LoadUserRoster();
+    }
+
+    private async Task<bool> VerifyAdminAccessAsync()
+    {
+        try
+        {
+            var principal = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var access = await WorkSync.Services.TenantAccess.RequireAsync(db, principal, "Admin");
+            currentUserId = access.UserId;
+            currentTenantId = access.TenantId;
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            currentUserId = null;
+            currentTenantId = null;
+            userRoster = [];
+            errorMessage = "Your administrator session is no longer authorized.";
+            return false;
+        }
     }
 
     private async Task LoadUserRoster()
     {
+        if (!await VerifyAdminAccessAsync()) return;
         var approvedUsers = await UserManager.Users
             .Where(u => u.IsApproved && u.TenantId == currentTenantId)
             .OrderBy(u => u.LastName)
@@ -224,6 +242,7 @@
 
     private async Task SaveEditedUser()
     {
+        if (!await VerifyAdminAccessAsync()) return;
         if (editingUser == null || string.IsNullOrWhiteSpace(editingUser.FirstName) ||
             string.IsNullOrWhiteSpace(editingUser.LastName) || string.IsNullOrWhiteSpace(editingUser.Email))
         {
@@ -295,6 +314,7 @@
             }
         }
 
+        await UserManager.UpdateSecurityStampAsync(targetUser);
         statusMessage = $"Successfully synchronized account details for profile: {editingUser.Email}";
         CancelEdit();
         await LoadUserRoster();
@@ -315,6 +335,7 @@
 
     private async Task ConfirmDeleteUser(string userId)
     {
+        if (!await VerifyAdminAccessAsync()) return;
         userIdToConfirmDelete = null;
         var targetUser = await UserManager.FindByIdAsync(userId);
         if (targetUser == null || targetUser.TenantId != currentTenantId)

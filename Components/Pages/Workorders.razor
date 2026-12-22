@@ -40,14 +40,12 @@
                 </div>
 
                 <div class="form-field">
-                    <label>Department</label>
-                    <InputText @bind-Value="currentWorkorder.Department" />
+                    <DepartmentPicker @bind-Value="currentWorkorder.Department" />
                     <ValidationMessage For="@(() => currentWorkorder.Department)" />
                 </div>
 
                 <div class="form-field">
-                    <label>Assigned Employee</label>
-                    <InputText @bind-Value="currentWorkorder.AssignedEmployee" />
+                    <OwnerPicker @bind-Value="currentWorkorder.AssignedEmployee" Label="Assigned employee" />
                     <ValidationMessage For="@(() => currentWorkorder.AssignedEmployee)" />
                 </div>
 

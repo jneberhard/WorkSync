@@ -1,0 +1,102 @@
+@page "/my-work"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin,Leader,Viewer")]
+@inject PersonalWorkService Service
+
+<PageTitle>My Work | WorkSync</PageTitle>
+<h1>My Work</h1>
+<p>Track the assignments, workorders and follow-ups assigned to you. Change a task’s status as your work progresses.</p>
+<div class="work-toolbar">
+    <label for="personal-status-filter">Status</label>
+    <select id="personal-status-filter" @bind="filter">
+        <option value="">All</option>
+        <option value="Active">Open and in progress</option>
+        @foreach (var status in PersonalWorkService.Statuses)
+        {
+            <option value="@status">@status</option>
+        }
+    </select>
+    <button type="button" class="btn-secondary" @onclick="Refresh" disabled="@busy">Refresh</button>
+</div>
+@if (!string.IsNullOrEmpty(message))
+{
+    <p role="status">@message</p>
+}
+@if (loading)
+{
+    <p>Loading your work…</p>
+}
+else if (!VisibleCards.Any())
+{
+    <p>No tasks match this view. If work is assigned under a different name or email, ask your workspace administrator to check its assigned owner.</p>
+}
+else
+{
+    <div class="work-list">
+        @foreach (var card in VisibleCards)
+        {
+            <article class="work-card" @key="(card.Kind, card.Id)">
+                <div class="work-card-main">
+                    <span class="type-label">@KindLabel(card.Kind)</span>
+                    <h2>@card.Title</h2>
+                    <p>@(string.IsNullOrWhiteSpace(card.Department) ? "No department" : card.Department)</p>
+                    @if (!string.IsNullOrEmpty(card.Priority))
+                    {
+                        <p>Priority: <strong>@card.Priority</strong></p>
+                    }
+                    <p class="@(IsOverdue(card) ? "overdue" : "")">Due: @(card.DueDate?.ToString("MMM d, yyyy") ?? "Not set") @(IsOverdue(card) ? "(overdue)" : "")</p>
+                </div>
+                <div class="work-card-controls">
+                    <label for="@($"my-status-{card.Kind}-{card.Id}")">Status</label>
+                    <select id="@($"my-status-{card.Kind}-{card.Id}")" @key="refreshVersion" value="@card.Status" disabled="@busy"
+                            @onchange="@(e => Update(card, e.Value?.ToString() ?? string.Empty))">
+                        @if (!PersonalWorkService.Statuses.Contains(card.Status))
+                        {
+                            <option value="@card.Status" disabled>@card.Status</option>
+                        }
+                        @foreach (var status in PersonalWorkService.Statuses)
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                </div>
+            </article>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<PersonalWorkCard> cards = [];
+    private bool loading = true;
+    private int refreshVersion;
+    private bool busy;
+    private string filter = "Active";
+    private string message = "";
+    private IEnumerable<PersonalWorkCard> VisibleCards => cards.Where(x =>
+        filter == "" || (filter == "Active" ? x.Status != "Completed" : x.Status == filter));
+    private static bool IsOverdue(PersonalWorkCard card) =>
+        card.Status != "Completed" && card.DueDate?.Date < DateTime.UtcNow.Date;
+    private static string KindLabel(PersonalWorkKind kind) => kind == PersonalWorkKind.FollowUp ? "Follow-up" : kind.ToString();
+    protected override async Task OnInitializedAsync() => await Refresh();
+    private async Task Refresh()
+    {
+        busy = true;
+        try { cards = await Service.GetCardsAsync(); }
+        catch (UnauthorizedAccessException) { cards = []; message = "Your workspace access has changed. Please sign in again."; }
+        catch { cards = []; message = "Could not load your work. Please try refreshing."; }
+        finally { refreshVersion++; busy = false; loading = false; }
+    }
+    private async Task Update(PersonalWorkCard card, string status)
+    {
+        if (busy || card.Status == status) return;
+        busy = true;
+        try
+        {
+            message = await Service.SetStatusAsync(card.Kind, card.Id, status, card.Status)
+                ? "Task status updated." : "The task changed or is no longer assigned to you. The list has been refreshed.";
+        }
+        catch (UnauthorizedAccessException) { message = "Your workspace access has changed. Please sign in again."; }
+        catch { message = "Could not change this task. Please try again."; }
+        finally { await Refresh(); }
+    }
+}

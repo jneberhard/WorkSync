@@ -26,8 +26,8 @@
     @* Assignment details form *@
     <div class="form-grid">
         <InputText @bind-Value="assignmentForm.Title" placeholder="Assignment Title" />
-        <InputText @bind-Value="assignmentForm.AssignedOwner" placeholder="Assigned Owner" />
-        <InputText @bind-Value="assignmentForm.Department" placeholder="Department" />
+        <OwnerPicker @bind-Value="assignmentForm.AssignedOwner" Label="Assigned owner" />
+        <DepartmentPicker @bind-Value="assignmentForm.Department" />
         <InputDate @bind-Value="assignmentForm.DueDate" />
 
         <InputSelect @bind-Value="assignmentForm.Priority">

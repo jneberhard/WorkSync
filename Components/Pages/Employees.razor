@@ -49,8 +49,7 @@
                 </div>
 
                 <div class="form-field">
-                    <label class="form-label" for="department">Department</label>
-                    <input id="department" @bind="currentMember.Department" @bind:event="oninput" />
+                    <DepartmentPicker @bind-Value="currentMember.Department" />
                 </div>
 
                 <div class="form-field">

@@ -1,0 +1,46 @@
+@using System.Linq.Expressions
+@inject WorkspaceOptionsService Options
+<div class="form-field">
+    <label for="@id">@Label</label>
+    <select id="@id" class="form-select" value="@(custom ? NewValue : Value)" @onchange="Select" disabled="@loading">
+        <option value="">@(loading ? "Loading departments…" : "Select a department")</option>
+        @if (!custom && !string.IsNullOrWhiteSpace(Value) && !departments.Contains(Value))
+        {
+            <option value="@Value">@Value (current)</option>
+        }
+        @foreach (var department in departments)
+        {
+            <option value="@department">@department</option>
+        }
+        <option value="@NewValue">+ Add new department</option>
+    </select>
+    @if (custom)
+    {
+        <label for="@(id + "-new")">New department name</label>
+        <InputText id="@(id + "-new")" Value="@Value" ValueChanged="@ValueChanged" ValueExpression="@ValueExpression" maxlength="100" class="form-control" />
+    }
+</div>
+@code {
+    private const string NewValue = "__create_department__";
+    [Parameter] public string Label { get; set; } = "Department";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter, EditorRequired] public Expression<Func<string>> ValueExpression { get; set; } = default!;
+    [CascadingParameter] private EditContext? EditContext { get; set; }
+    private readonly string id = $"department-{Guid.NewGuid():N}";
+    private IReadOnlyList<string> departments = [];
+    private bool custom;
+    private bool loading = true;
+    protected override async Task OnInitializedAsync()
+    {
+        departments = await Options.GetDepartmentsAsync();
+        loading = false;
+    }
+    private async Task Select(ChangeEventArgs args)
+    {
+        var selected = args.Value?.ToString() ?? "";
+        custom = selected == NewValue;
+        await ValueChanged.InvokeAsync(custom ? "" : selected);
+        EditContext?.NotifyFieldChanged(FieldIdentifier.Create(ValueExpression));
+    }
+}

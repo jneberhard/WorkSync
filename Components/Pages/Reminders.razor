@@ -1,0 +1,167 @@
+@page "/reminders"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin,Leader,Viewer")]
+@inject ReminderService Service
+
+<PageTitle>Reminders</PageTitle>
+
+<div class="reminder-header">
+    <div>
+        <h1>Reminders</h1>
+        <p>Review upcoming deadlines and overdue work. This in-app summary refreshes when you visit; no emails are sent.</p>
+        <p class="reminder-asof">As of @today.ToString("MMM d, yyyy") (UTC calendar day)</p>
+    </div>
+    <button type="button" class="btn-secondary" @onclick="Load" disabled="@loading">Refresh</button>
+</div>
+
+@if (loading)
+{
+    <p role="status">Loading reminders…</p>
+}
+else if (error is not null)
+{
+    <p class="alert alert-danger" role="alert">@error</p>
+}
+else if (snapshot is not null)
+{
+    <div class="report-filters reminder-filters">
+        @if (snapshot.CanViewTeam)
+        {
+            <div>
+                <label for="reminder-scope">View</label>
+                <select id="reminder-scope" @bind="scope">
+                    <option value="team">Company summary</option>
+                    <option value="mine">My work</option>
+                </select>
+            </div>
+        }
+        <div>
+            <label for="reminder-kind">Work type</label>
+            <select id="reminder-kind" @bind="kind">
+                <option value="">All types</option>
+                <option>Assignment</option>
+                <option>Workorder</option>
+                <option>Follow-up</option>
+            </select>
+        </div>
+        <div>
+            <label for="reminder-period">Look ahead</label>
+            <select id="reminder-period" @bind="days">
+                <option value="7">Next 7 days</option>
+                <option value="14">Next 14 days</option>
+                <option value="30">Next 30 days</option>
+            </select>
+        </div>
+        <div>
+            <label for="reminder-query">Search title, owner or department</label>
+            <input id="reminder-query" type="search" @bind="search" @bind:event="oninput" placeholder="Search reminders" />
+        </div>
+    </div>
+
+    <h2>@(snapshot.CanViewTeam && scope == "team" ? "Company" : "Personal") @(days)-day summary</h2>
+    <div class="dashboard-grid reminder-summary">
+        <button class="card reminder-stat" @onclick='() => SetBucket("overdue")' aria-pressed="@(bucket == "overdue")"><span>Overdue</span><strong class="overdue">@Overdue.Count</strong></button>
+        <button class="card reminder-stat" @onclick='() => SetBucket("today")' aria-pressed="@(bucket == "today")"><span>Due today</span><strong>@DueToday.Count</strong></button>
+        <button class="card reminder-stat" @onclick='() => SetBucket("upcoming")' aria-pressed="@(bucket == "upcoming")"><span>Due in next @days days</span><strong>@Upcoming.Count</strong></button>
+        <button class="card reminder-stat" @onclick='() => SetBucket("undated")' aria-pressed="@(bucket == "undated")"><span>No due date</span><strong>@Undated.Count</strong></button>
+    </div>
+    <div class="reminder-list-heading">
+        <h2>@BucketName</h2>
+        @if (bucket != "all")
+        {
+            <button type="button" class="btn-secondary" @onclick='() => SetBucket("all")'>Show all reminders</button>
+        }
+    </div>
+    @if (VisibleItems.Count == 0)
+    {
+        <p role="status">No matching reminders. You're caught up for this view.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table reminder-table">
+                <thead><tr><th scope="col">Due date</th><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Department</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                    @foreach (var item in VisibleItems)
+                    {
+                        <tr @key="(item.Kind, item.Id)">
+                            <td>
+                                @if (item.DueDate is DateOnly due)
+                                {
+                                    <strong>@due.ToString("MMM d, yyyy")</strong>
+                                    <small class="reminder-due @(due < today ? "overdue" : "")">@DueLabel(due)</small>
+                                }
+                                else { <span>No due date</span> }
+                            </td>
+                            <td>
+                                @if (snapshot.CanViewTeam)
+                                {
+                                    <a href="@DetailUrl(item)">@item.Title</a>
+                                }
+                                else { <span>@item.Title</span> }
+                                <small>
+                                    @item.Kind
+                                    @if (!string.IsNullOrEmpty(item.Priority))
+                                    {
+                                        <text> · @item.Priority priority</text>
+                                    }
+                                </small>
+                            </td>
+                            <td>@item.Owner</td><td>@(string.IsNullOrEmpty(item.Department) ? "—" : item.Department)</td><td>@item.Status</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private ReminderSnapshot? snapshot;
+    private DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
+    private bool loading = true;
+    private string? error;
+    private string scope = "team";
+    private string kind = "";
+    private int days = 7;
+    private string search = "";
+    private string bucket = "all";
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        loading = true; error = null; snapshot = null;
+        try
+        {
+            snapshot = await Service.GetRemindersAsync();
+            today = DateOnly.FromDateTime(DateTime.UtcNow);
+            if (!snapshot.CanViewTeam) scope = "mine";
+        }
+        catch (UnauthorizedAccessException) { error = "Your workspace or account does not currently have access to reminders."; }
+        catch (Exception) { error = "Reminders could not be loaded. Try refreshing."; }
+        finally { loading = false; }
+    }
+
+    private IEnumerable<ReminderItem> Filtered => (snapshot?.Items ?? [])
+        .Where(i => scope == "team" || i.IsMine)
+        .Where(i => kind.Length == 0 || i.Kind == kind)
+        .Where(i => search.Length == 0 || i.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+            i.Owner.Contains(search, StringComparison.OrdinalIgnoreCase) || i.Department.Contains(search, StringComparison.OrdinalIgnoreCase));
+    private List<ReminderItem> Overdue => Filtered.Where(i => i.DueDate is DateOnly due && due < today).ToList();
+    private List<ReminderItem> DueToday => Filtered.Where(i => i.DueDate == today).ToList();
+    private List<ReminderItem> Upcoming => Filtered.Where(i => i.DueDate is DateOnly due && due > today && due <= today.AddDays(days)).ToList();
+    private List<ReminderItem> Undated => Filtered.Where(i => i.DueDate is null).ToList();
+    private List<ReminderItem> VisibleItems => (bucket switch
+    {
+        "overdue" => Overdue, "today" => DueToday, "upcoming" => Upcoming, "undated" => Undated,
+        _ => Overdue.Concat(DueToday).Concat(Upcoming).Concat(Undated).ToList()
+    }).OrderBy(i => i.DueDate is null).ThenBy(i => i.DueDate).ThenBy(i => i.Title).ToList();
+    private void SetBucket(string value) => bucket = bucket == value ? "all" : value;
+    private string BucketName => bucket switch { "overdue" => "Overdue items", "today" => "Due today", "upcoming" => "Upcoming items", "undated" => "Without due dates", _ => "All reminders" };
+    private string DueLabel(DateOnly date) => date == today ? "Due today" : date < today ? $"{today.DayNumber - date.DayNumber} day(s) overdue" : $"In {date.DayNumber - today.DayNumber} day(s)";
+    private static string DetailUrl(ReminderItem item) => item.Kind switch
+    {
+        "Assignment" => $"/assignments/details/{item.Id}", "Follow-up" => $"/followups/details/{item.Id}", _ => "/workorders"
+    };
+}

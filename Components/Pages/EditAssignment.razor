@@ -33,11 +33,9 @@ else
         <div class="form-grid">
             <InputText @bind-Value="assignmentForm.Title" placeholder="Assignment Title" />
 
-            <InputText @bind-Value="assignmentForm.AssignedOwner"
-                        placeholder="Assigned Owner" />
+            <OwnerPicker @bind-Value="assignmentForm.AssignedOwner" Label="Assigned owner" />
 
-            <InputText @bind-Value="assignmentForm.Department"
-                        placeholder="Department" />
+            <DepartmentPicker @bind-Value="assignmentForm.Department" />
 
             <InputDate @bind-Value="assignmentForm.DueDate" />
 

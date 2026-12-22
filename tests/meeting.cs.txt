@@ -1,0 +1,56 @@
+using Npgsql;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
+using WorkSync.Data;
+using WorkSync.Services;
+
+var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WORKSYNC_QA_CONNECTION"));
+if (connection.Host is not ("localhost" or "127.0.0.1" or "::1") || connection.Database?.StartsWith("worksync_qa", StringComparison.Ordinal) != true)
+    throw new Exception("Use a new local disposable worksync_qa database only.");
+var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+    .UseNpgsql(connection.ConnectionString)
+    .Options;
+var factory = new Factory(options);
+using (var db = factory.CreateDbContext())
+{
+    await db.Database.EnsureCreatedAsync();
+    db.Tenants.AddRange(new Tenant{Id=901000,Name="Meeting QA A",AdminEmail="a@example.test",IsActive=true,IsApproved=true}, new Tenant{Id=901001,Name="Meeting QA B",AdminEmail="b@example.test",IsActive=true,IsApproved=true});
+    db.Roles.AddRange(new IdentityRole {Id="meetleader",Name="Leader",NormalizedName="LEADER"}, new IdentityRole{Id="meetviewer",Name="Viewer",NormalizedName="VIEWER"});
+    db.Users.AddRange(new ApplicationUser{Id="meeting-a",UserName="a@example.test",Email="a@example.test",TenantId=901000,IsApproved=true}, new ApplicationUser{Id="meeting-b",UserName="b@example.test",Email="b@example.test",TenantId=901001,IsApproved=true}, new ApplicationUser{Id="meeting-v",UserName="v@example.test",Email="v@example.test",TenantId=901000,IsApproved=true});
+    db.UserRoles.AddRange(new IdentityUserRole<string>{UserId="meeting-a",RoleId="meetleader"},new IdentityUserRole<string>{UserId="meeting-b",RoleId="meetleader"},new IdentityUserRole<string>{UserId="meeting-v",RoleId="meetviewer"});
+    await db.SaveChangesAsync();
+}
+var a = new MeetingService(factory, new Auth("meeting-a",901000,"Leader"));
+var b = new MeetingService(factory, new Auth("meeting-b",901001,"Leader"));
+var v = new MeetingService(factory, new Auth("meeting-v",901000,"Viewer"));
+var meeting = await a.SaveAsync(null,new MeetingDraft{Title="Kickoff", MeetingDate=new DateOnly(2026,12,22),Agenda="Review",Decisions="Proceed"});
+Check((await a.ListAsync()).Single().Decisions=="Proceed","meeting created and persisted");
+await a.SaveAsync(meeting,new MeetingDraft{Title="Kickoff revised",MeetingDate=new DateOnly(2026,12,22),Agenda="Review again",Decisions="Go"});
+Check((await a.ListAsync()).Single().Title=="Kickoff revised","meeting edit");
+await a.AddActionAsync(meeting,new MeetingActionDraft{Title="Review data",Description="review sample",Owner="a@example.test",Department="QA",DueDate=new DateOnly(2026,12,23)});
+await a.AddActionAsync(meeting,new MeetingActionDraft{Title="Completed sample",Description="test",Owner="a@example.test",Department="QA",DueDate=new DateOnly(2026,12,23)});
+var actions=await a.ActionsAsync(meeting); Check(actions.Count==2 && actions[0].DueDate.Date==new DateTime(2026,12,23),"atomic action and date");
+using(var db=factory.CreateDbContext()){var completed=await db.Assignments.SingleAsync(x=>x.Title=="Completed sample" && x.TenantId==901000); completed.Status="Completed";await db.SaveChangesAsync();}
+var next=await a.SaveAsync(null,new MeetingDraft{Title="Next",MeetingDate=new DateOnly(2026,12,29)});
+Check(await a.CarryAsync(meeting,next)==1,"carry only unfinished");
+Check(await a.CarryAsync(meeting,next)==0,"carry idempotent");
+var copied=await a.ActionsAsync(next);Check(copied.Count==1&&copied[0].Id==actions.Single(x=>x.Title=="Review data").Id,"same assignment reference");
+Check((await b.ListAsync()).Count==0,"second tenant isolation");
+await Reject(()=>b.ActionsAsync(meeting),"cross-tenant action reads");
+await Reject(()=>b.SaveAsync(meeting,new MeetingDraft {Title="Bad"}),"cross-tenant meeting edits");
+await Reject(()=>b.AddActionAsync(meeting,new MeetingActionDraft{Title="Bad",Description="bad",Owner="b@example.test",Department="QA"}),"cross-tenant assignment create");
+var wrong=await b.SaveAsync(null,new MeetingDraft{Title="B meeting",MeetingDate=new DateOnly(2026,12,29)});
+await Reject(()=>a.CarryAsync(meeting,wrong),"cross-tenant carry");
+await Reject(()=>v.ListAsync(),"viewer permission");
+using(var db=factory.CreateDbContext()){var tenant=await db.Tenants.FindAsync(901000);tenant!.IsActive=false;await db.SaveChangesAsync();}
+await Reject(()=>a.ListAsync(),"archived tenant denied");
+Console.WriteLine("PASS: all 13 meeting integration checks");
+static void Check(bool condition,string name){if(!condition)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name);}
+static async Task Reject(Func<Task> action,string name){try{await action();}catch(Exception ex) when(ex is UnauthorizedAccessException or InvalidOperationException){Console.WriteLine("PASS: "+name);return;}throw new Exception("FAIL: "+name);}
+sealed class Factory(DbContextOptions<ApplicationDbContext> options):IDbContextFactory<ApplicationDbContext>{public ApplicationDbContext CreateDbContext()=>new(options);}
+sealed class Auth(string id,int tenant,string role):AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()=>Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim(ClaimTypes.NameIdentifier,id),new Claim("tenant_id",tenant.ToString()),new Claim(ClaimTypes.Role,role)},"qa"))));
+}

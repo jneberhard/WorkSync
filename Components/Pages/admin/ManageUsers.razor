@@ -5,7 +5,7 @@
 @using WorkSync.Data
 
 @attribute [Authorize(Roles = "Admin")]
-@inject UserManager<ApplicationUser> UserManager
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
 
 <PageTitle>Manage Users - Admin Center</PageTitle>
 
@@ -118,16 +118,15 @@
 
     private async Task LoadPendingUsers()
     {
-        var currentUser = await UserManager.GetUserAsync(HttpContext.User);
-        if (currentUser?.TenantId is not int tenantId)
+        await using var db = await DbFactory.CreateDbContextAsync();
+        try
         {
-            pendingUsers = [];
-            return;
+            var access = await TenantAccess.RequireAsync(db, HttpContext.User, "Admin");
+            pendingUsers = await db.Users.AsNoTracking()
+                .Where(u => !u.IsApproved && u.TenantId == access.TenantId)
+                .OrderBy(u => u.LastName).ToListAsync();
         }
+        catch (UnauthorizedAccessException) { pendingUsers = []; }
 
-        pendingUsers = await UserManager.Users
-            .Where(u => !u.IsApproved && u.TenantId == tenantId)
-            .OrderBy(u => u.LastName)
-            .ToListAsync();
     }
 }

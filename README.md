@@ -406,3 +406,13 @@ Final video link: [To be added before final submission.](https://youtu.be/qTAyHu
 ## Notes
 
 WorkSync was created as a CSE 325 group project to practice .NET development, team collaboration, CRUD functionality, role-based access, database usage, reporting, and accessibility improvements.
+
+## Workspace productivity update
+
+- My Work is available to company users and shows only work assigned to their account. Employees can update their own task status. New work uses an email-based owner selection; unambiguous legacy name assignments are supported.
+- Leaders and admins can manage workorders, assignments, meetings, the Kanban assignment board, reminders and activity history. Confidential follow-ups and their audit records remain admin-only.
+- Meeting mode links assignments instead of copying them, so carrying unfinished work forward retains one shared status. Reminders are refreshed in-app (no email is sent).
+- Dates use calendar-day semantics. Existing `timestamp with time zone` columns store midnight UTC, preserving the selected day across timezones.
+- `WorkspaceProductivity` migration creates only the new meeting and history tables and their indexes. Keep the production connection separate from preview databases. Automatic deployment for the `feat/workspace-productivity` review branch is disabled to prevent startup migration against production before approval; main branch publishing remains unchanged.
+- The regression suite `tests/run-tenant-isolation.sh` requires a disposable local PostgreSQL database with a name starting `worksync_qa` or `worksync_foundation`, passed as `WORKSYNC_QA_CONNECTION`. It checks date persistence, cross-tenant reads and writes, and live permissions. Never use a production connection for these tests.
+- Run `tests/run-feature-checks.sh my-work` or `tests/run-feature-checks.sh meeting` with a different fresh disposable `worksync_qa` PostgreSQL database for each suite. These check ownership, status updates, confidential records, meeting assignment carry-forward and tenant isolation.

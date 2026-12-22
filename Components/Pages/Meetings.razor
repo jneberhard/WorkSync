@@ -1,0 +1,207 @@
+@page "/meetings"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin,Leader")]
+@inject MeetingService Service
+
+<PageTitle>Meeting Mode | WorkSync</PageTitle>
+<h1>Meeting Mode</h1>
+<p>Keep an agenda, decisions and assigned follow-up actions together. Carry unfinished assignments into the next meeting without duplicating them.</p>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <p role="status" class="meeting-message">@message</p>
+}
+@if (!string.IsNullOrEmpty(error))
+{
+    <p role="alert" class="meeting-error">@error</p>
+}
+
+<div class="button-row">
+    <button type="button" class="btn-primary" @onclick="NewMeeting" disabled="@busy">New Meeting</button>
+</div>
+
+<div class="meeting-workspace">
+    <section class="meeting-history" aria-label="Meeting history">
+        <h2>Meeting history</h2>
+        <label for="meeting-search">Search meetings</label>
+        <InputText id="meeting-search" @bind-Value="search" placeholder="Find a meeting" />
+        @if (history.Count == 0)
+        {
+            <p>No meetings yet. Create one to get started.</p>
+        }
+        @foreach (var meeting in history.Where(x => string.IsNullOrWhiteSpace(search) || x.Title.Contains(search, StringComparison.OrdinalIgnoreCase)))
+        {
+            <button type="button" class="meeting-entry @(id == meeting.Id ? "selected" : "")" @onclick="() => OpenMeeting(meeting.Id)" disabled="@busy">
+                <strong>@meeting.Title</strong>
+                <span>@meeting.MeetingDate.ToString("MMM d, yyyy")</span>
+            </button>
+        }
+    </section>
+    <section class="meeting-main" aria-label="Meeting details">
+        @if (editing)
+        {
+            <h2>@(id.HasValue ? "Meeting details" : "Create a meeting")</h2>
+            <EditForm @key="draft" Model="draft" OnValidSubmit="SaveMeeting" FormName="MeetingDetails">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+                <div class="meeting-fields">
+                    <label for="meeting-title">Meeting title</label>
+                    <InputText id="meeting-title" @bind-Value="draft.Title" />
+                    <label for="meeting-date">Meeting date</label>
+                    <InputDate id="meeting-date" @bind-Value="draft.MeetingDate" />
+                    <label for="meeting-agenda">Agenda</label>
+                    <InputTextArea id="meeting-agenda" @bind-Value="draft.Agenda" rows="5" placeholder="Topics to discuss" />
+                    <label for="meeting-decisions">Decisions and meeting notes</label>
+                    <InputTextArea id="meeting-decisions" @bind-Value="draft.Decisions" rows="5" placeholder="Record decisions as the meeting progresses" />
+                </div>
+                <button class="btn-primary" type="submit" disabled="@busy">Save meeting</button>
+            </EditForm>
+            @if (id.HasValue)
+            {
+                <hr />
+                <h2>Action items</h2>
+                @if (actions.Count == 0)
+                {
+                    <p>No action items linked to this meeting yet.</p>
+                }
+                else
+                {
+                    <div class="meeting-table">
+                        <table class="table">
+                            <thead><tr><th scope="col">Assignment</th><th scope="col">Owner</th><th scope="col">Due</th><th scope="col">Status</th></tr></thead>
+                            <tbody>
+                            @foreach (var action in actions)
+                            {
+                                <tr>
+                                    <td><a href="/assignments/details/@action.Id">@action.Title</a></td>
+                                    <td>@action.AssignedOwner</td>
+                                    <td>@action.DueDate.ToString("MMM d, yyyy")</td>
+                                    <td>@action.Status</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                <button type="button" class="btn-secondary" @onclick="RefreshCurrent" disabled="@busy">Refresh action status</button>
+
+                @if (history.Any(x => x.Id != id && x.MeetingDate <= SavedDate))
+                {
+                    <h3>Carry unfinished assignments forward</h3>
+                    <label for="carry-from">From meeting</label>
+                    <InputSelect id="carry-from" @bind-Value="carryFrom">
+                        <option value="0">Select a meeting</option>
+                        @foreach (var meeting in history.Where(x => x.Id != id && x.MeetingDate <= SavedDate))
+                        {
+                            <option value="@meeting.Id">@meeting.MeetingDate.ToString("MMM d") — @meeting.Title</option>
+                        }
+                    </InputSelect>
+                    <button type="button" class="btn-secondary" @onclick="CarryActions" disabled="@(busy || carryFrom == 0)">Carry unfinished items</button>
+                }
+                <h3>Convert a decision to an assignment</h3>
+                <EditForm @key="newAction" Model="newAction" OnValidSubmit="AddAction" FormName="MeetingAction">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+                    <div class="meeting-fields">
+                        <label for="action-title">Action title</label>
+                        <InputText id="action-title" @bind-Value="newAction.Title" />
+                        <label for="action-description">What needs to happen?</label>
+                        <InputTextArea id="action-description" @bind-Value="newAction.Description" rows="3" />
+                        <OwnerPicker @bind-Value="newAction.Owner" Label="Assigned owner" />
+                        <DepartmentPicker @bind-Value="newAction.Department" />
+                        <label for="action-due">Due date</label>
+                        <InputDate id="action-due" @bind-Value="newAction.DueDate" />
+                        <label for="action-priority">Priority</label>
+                        <InputSelect id="action-priority" @bind-Value="newAction.Priority">
+                            <option>Low</option><option>Medium</option><option>High</option>
+                        </InputSelect>
+                    </div>
+                    <button type="submit" class="btn-primary" disabled="@busy">Create assignment</button>
+                </EditForm>
+            }
+        }
+        else
+        {
+            <p>Choose a meeting from the history or create a new one.</p>
+        }
+    </section>
+</div>
+
+@code {
+    private List<MeetingSession> history = [];
+    private List<AssignmentItem> actions = [];
+    private MeetingDraft draft = new();
+    private MeetingActionDraft newAction = new();
+    private int? id;
+    private int carryFrom;
+    private DateOnly SavedDate;
+    private bool editing, busy;
+    private string message = "", error = "", search = "";
+
+    protected override async Task OnInitializedAsync() => await Run(async () =>
+    {
+        history = await Service.ListAsync();
+        if (history.Count == 0) NewMeeting();
+    });
+
+    private void NewMeeting()
+    {
+        id = null; editing = true; draft = new(); actions = []; newAction = new(); carryFrom = 0;
+        message = error = "";
+    }
+
+    private Task OpenMeeting(int meetingId) => Run(async () =>
+    {
+        var fresh = await Service.ListAsync();
+        var meeting = fresh.SingleOrDefault(x => x.Id == meetingId) ?? throw new InvalidOperationException("Meeting not found.");
+        history = fresh; id = meetingId; editing = true; carryFrom = 0; newAction = new();
+        draft = new() { Title = meeting.Title, MeetingDate = meeting.MeetingDate, Agenda = meeting.Agenda, Decisions = meeting.Decisions };
+        SavedDate = meeting.MeetingDate;
+        actions = await Service.ActionsAsync(meetingId);
+    });
+
+    private Task SaveMeeting() => Run(async () =>
+    {
+        id = await Service.SaveAsync(id, draft);
+        history = await Service.ListAsync();
+        SavedDate = history.Single(x => x.Id == id).MeetingDate;
+        actions = await Service.ActionsAsync(id.Value);
+        carryFrom = 0;
+        message = "Meeting saved.";
+    });
+
+    private Task AddAction() => Run(async () =>
+    {
+        if (!id.HasValue) return;
+        await Service.AddActionAsync(id.Value, newAction);
+        newAction = new();
+        actions = await Service.ActionsAsync(id.Value);
+        message = "Assignment created and linked to this meeting.";
+    });
+
+    private Task CarryActions() => Run(async () =>
+    {
+        if (!id.HasValue || carryFrom == 0) return;
+        var count = await Service.CarryAsync(carryFrom, id.Value);
+        actions = await Service.ActionsAsync(id.Value);
+        carryFrom = 0;
+        message = count == 0 ? "No new unfinished items to carry forward." : $"Carried forward {count} unfinished assignment(s).";
+    });
+
+    private Task RefreshCurrent() => Run(async () =>
+    {
+        if (id.HasValue) actions = await Service.ActionsAsync(id.Value);
+        message = "Assignment status refreshed.";
+    });
+
+    private async Task Run(Func<Task> operation)
+    {
+        if (busy) return;
+        busy = true; error = message = "";
+        try { await operation(); }
+        catch (UnauthorizedAccessException) { error = "You no longer have access to this meeting workspace."; history = []; actions = []; editing = false; }
+        catch (System.ComponentModel.DataAnnotations.ValidationException ex) { error = ex.Message; }
+        catch (Exception) { error = "The meeting operation could not be completed. Refresh before trying again."; }
+        finally { busy = false; }
+    }
+}

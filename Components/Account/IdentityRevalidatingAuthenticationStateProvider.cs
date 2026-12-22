@@ -40,16 +40,25 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider(
         CancellationToken cancellationToken)
     {
         var user = await userManager.GetUserAsync(principal);
-        if (user is null)
+        if (user is null || !user.IsApproved)
         {
             return false;
         }
+
+        var claimTenant = principal.FindFirstValue("tenant_id");
+        if (claimTenant != user.TenantId?.ToString())
+            return false;
+
+        var currentRoles = await userManager.GetRolesAsync(user);
+        if (!currentRoles.ToHashSet(StringComparer.Ordinal).SetEquals(
+            principal.FindAll(options.Value.ClaimsIdentity.RoleClaimType).Select(claim => claim.Value)))
+            return false;
 
         if (user.TenantId is int tenantId)
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
             var tenantIsActive = await db.Tenants.AnyAsync(
-                tenant => tenant.Id == tenantId && tenant.IsActive,
+                tenant => tenant.Id == tenantId && tenant.IsActive && tenant.IsApproved,
                 cancellationToken);
             if (!tenantIsActive)
             {

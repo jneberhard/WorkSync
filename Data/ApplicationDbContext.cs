@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using WorkSync.Models;
+using WorkSync.Services;
 
 namespace WorkSync.Data;
 
@@ -17,9 +18,16 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<FollowUpItem> FollowUpItems => Set<FollowUpItem>();
     public DbSet<Member> Members => Set<Member>();
 
+    public DbSet<ActivityEntry> ActivityEntries => Set<ActivityEntry>();
+    public DbSet<MeetingSession> MeetingSessions => Set<MeetingSession>();
+    public DbSet<MeetingAssignment> MeetingAssignments => Set<MeetingAssignment>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        MeetingService.ConfigureModel(builder);
+        builder.Entity<ActivityEntry>().HasOne<Tenant>().WithMany().HasForeignKey(e => e.TenantId).OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<ActivityEntry>().HasIndex(e => new { e.TenantId, e.OccurredAtUtc });
 
         builder.Entity<ApplicationUser>()
             .HasOne(user => user.Tenant)

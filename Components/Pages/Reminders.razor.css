@@ -1,0 +1,12 @@
+.reminder-header,.reminder-list-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.reminder-asof{color:var(--ws-muted,#526171);font-size:.9rem}
+.reminder-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1rem;margin-bottom:1.5rem;padding:1rem}
+.reminder-filters label{display:block;font-weight:600;margin-bottom:.25rem}
+.reminder-filters select,.reminder-filters input{width:100%;padding:.5rem;border:1px solid #b8c3cf;border-radius:.35rem;color:inherit;background:#fff}
+.reminder-summary{margin-bottom:1.5rem}
+.reminder-stat{display:flex;flex-direction:column;align-items:flex-start;color:inherit;text-align:left;gap:.4rem;cursor:pointer;min-height:100px;background:#fff;border:1px solid #c3cfda}
+.reminder-stat[aria-pressed="true"]{outline:3px solid var(--ws-blue,#165ed1);outline-offset:1px}
+.reminder-stat strong{font-size:2rem;line-height:1.15}
+.reminder-stat .overdue,.reminder-due.overdue{color:#b42318}
+.reminder-table small{display:block;color:#4a586b;margin-top:.2rem}
+.reminder-list-heading{margin-bottom:1rem}
