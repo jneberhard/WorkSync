@@ -1,0 +1,121 @@
+@page "/kanban"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin,Leader")]
+@inject PersonalWorkService Service
+
+<PageTitle>Assignment Board | WorkSync</PageTitle>
+<h1>Assignment Board</h1>
+<p>Move assignments between columns to update their status. Drag a card or use its status selector on any device.</p>
+<div class="board-toolbar">
+    <a href="/assignments/create" class="btn-primary">Create Assignment</a>
+    <label for="board-department">Department</label>
+    <select id="board-department" @bind="department">
+        <option value="">All departments</option>
+        @foreach (var option in cards.Select(x => x.Department).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Order())
+        {
+            <option value="@option">@option</option>
+        }
+    </select>
+    <button type="button" class="btn-secondary" disabled="@busy" @onclick="Refresh">Refresh</button>
+</div>
+@if (!string.IsNullOrEmpty(message))
+{
+    <p role="status">@message</p>
+}
+@if (loading)
+{
+    <p>Loading assignment board…</p>
+}
+else
+{
+    <div class="kanban-grid">
+        @foreach (var status in PersonalWorkService.Statuses)
+        {
+            var lane = Filtered.Where(x => x.Status == status).ToList();
+            <section class="kanban-lane @(dragged is not null ? "drop-available" : "")"
+                     aria-label="@status" @ondragover:preventDefault @ondrop="() => Drop(status)">
+                <h2>@status <span class="count">@lane.Count</span></h2>
+                @if (lane.Count == 0)
+                {
+                    <p class="empty-lane">No assignments</p>
+                }
+                @foreach (var card in lane)
+                {
+                    <article class="kanban-card" draggable="@(!busy ? "true" : "false")" @key="card.Id"
+                             @ondragstart="() => dragged = card" @ondragend="() => dragged = null">
+                        <h3><a href="@($"/assignments/details/{card.Id}")">@card.Title</a></h3>
+                        <p>@card.Owner · @card.Department</p>
+                        <p>Priority: <strong>@card.Priority</strong></p>
+                        <p>Due: @(card.DueDate?.ToString("MMM d, yyyy") ?? "Not set")</p>
+                        <label for="@($"board-status-{card.Id}")">Move to</label>
+                        <select id="@($"board-status-{card.Id}")" @key="refreshVersion" value="@card.Status" disabled="@busy"
+                                @onchange="@(e => Move(card, e.Value?.ToString() ?? string.Empty))">
+                            @foreach (var option in PersonalWorkService.Statuses)
+                            {
+                                <option value="@option">@option</option>
+                            }
+                        </select>
+                    </article>
+                }
+            </section>
+        }
+    </div>
+    @if (Filtered.Any(x => !PersonalWorkService.Statuses.Contains(x.Status)))
+    {
+        <h2>Other statuses</h2>
+        @foreach (var card in Filtered.Where(x => !PersonalWorkService.Statuses.Contains(x.Status)))
+        {
+            <div class="kanban-card" @key="card.Id">
+                <strong>@card.Title</strong> – @card.Status
+                <label for="@($"board-status-{card.Id}")">Move to</label>
+                <select id="@($"board-status-{card.Id}")" @key="refreshVersion" value="@card.Status" disabled="@busy"
+                        @onchange="@(e => Move(card, e.Value?.ToString() ?? string.Empty))">
+                    <option value="@card.Status" disabled>@card.Status</option>
+                    @foreach (var status in PersonalWorkService.Statuses)
+                    {
+                        <option value="@status">@status</option>
+                    }
+                </select>
+            </div>
+        }
+    }
+}
+
+@code {
+    private IReadOnlyList<PersonalWorkCard> cards = [];
+    private bool loading = true;
+    private int refreshVersion;
+    private bool busy;
+    private string department = "";
+    private string message = "";
+    private PersonalWorkCard? dragged;
+    private IEnumerable<PersonalWorkCard> Filtered => cards.Where(x => department == "" || x.Department == department);
+    protected override async Task OnInitializedAsync() => await Refresh();
+    private async Task Refresh()
+    {
+        busy = true;
+        try { cards = await Service.GetCardsAsync(teamBoard: true); }
+        catch (UnauthorizedAccessException) { cards = []; message = "Your board access has changed. Please sign in again."; }
+        catch { cards = []; message = "Could not load assignments. Please try refreshing."; }
+        finally { refreshVersion++; busy = false; loading = false; }
+    }
+    private async Task Drop(string status)
+    {
+        var card = dragged;
+        dragged = null;
+        if (card is not null) await Move(card, status);
+    }
+    private async Task Move(PersonalWorkCard card, string status)
+    {
+        if (busy || card.Status == status) return;
+        busy = true;
+        try
+        {
+            message = await Service.SetStatusAsync(card.Kind, card.Id, status, card.Status, teamBoard: true)
+                ? "Assignment moved." : "This assignment changed. The board has been refreshed.";
+        }
+        catch (UnauthorizedAccessException) { message = "Your board access has changed. Please sign in again."; }
+        catch { message = "Could not move the assignment. Please try again."; }
+        finally { await Refresh(); }
+    }
+}

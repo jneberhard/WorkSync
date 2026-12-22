@@ -16,8 +16,7 @@ public class Workorder
     public string Department { get; set; } = "";
 
     [Required(ErrorMessage = "Assigned employee is required.")]
-    [StringLength(100, ErrorMessage = "Employee name cannot exceed 100 characters.")]
-    [RegularExpression(@"^[a-zA-Z\s\-\.']+$", ErrorMessage = "Employee name can only contain letters, spaces, hyphens, dots, and apostrophes.")]
+    [StringLength(100, ErrorMessage = "Assigned employee cannot exceed 100 characters.")]
     public string AssignedEmployee { get; set; } = "";
 
     [StringLength(20)]

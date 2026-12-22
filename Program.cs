@@ -80,8 +80,10 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
     ?? throw new InvalidOperationException(
         "A PostgreSQL connection string is required. Set ConnectionStrings__DefaultConnection.");
 
-builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
-    options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure()));
+builder.Services.AddScoped<ActivityAuditInterceptor>();
+builder.Services.AddDbContextFactory<ApplicationDbContext>((services, options) =>
+    options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure())
+        .AddInterceptors(services.GetRequiredService<ActivityAuditInterceptor>()), ServiceLifetime.Scoped);
 
 // Persist cookie-encryption keys in PostgreSQL so every stateless production
 // instance can read authentication cookies issued by another instance.
@@ -139,6 +141,11 @@ builder.Services.Configure<SecurityStampValidatorOptions>(options =>
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
 
 builder.Services.AddScoped<WorkSyncService>();
+builder.Services.AddScoped<PersonalWorkService>();
+builder.Services.AddScoped<MeetingService>();
+builder.Services.AddScoped<ReminderService>();
+builder.Services.AddScoped<ActivityHistoryService>();
+builder.Services.AddScoped<WorkspaceOptionsService>();
 builder.Services.AddScoped<CalendarExportService>();
 
 var app = builder.Build();
@@ -559,21 +566,20 @@ app.MapPost("/Admin/ApproveUser", async (
         return RedirectWithMessage("The selected role is invalid.", false);
     }
 
-    var user = await userManager.FindByIdAsync(userId);
-    var currentUser = await userManager.GetUserAsync(currentPrincipal);
-
-    if (user is null ||
-        currentUser?.TenantId is not int currentTenantId ||
-        user.TenantId != currentTenantId)
+    TenantAccess.Access access;
+    try
     {
-        return RedirectWithMessage("The account could not be found in your tenant.", false);
+        access = await TenantAccess.RequireAsync(db, currentPrincipal, "Admin");
+    }
+    catch (UnauthorizedAccessException)
+    {
+        return Results.Forbid();
     }
 
-    var tenantIsActive = await db.Tenants
-        .AnyAsync(tenant => tenant.Id == currentTenantId && tenant.IsActive);
-    if (!tenantIsActive)
+    var user = await userManager.FindByIdAsync(userId);
+    if (user is null || user.TenantId != access.TenantId || user.IsApproved)
     {
-        return RedirectWithMessage("Your tenant is not active.", false);
+        return RedirectWithMessage("The pending account could not be found in your tenant.", false);
     }
 
     if (!await roleManager.RoleExistsAsync(role))

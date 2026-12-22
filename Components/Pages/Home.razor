@@ -25,20 +25,24 @@
                         <nav class="home-actions" aria-label="Primary home page links">
                             <AuthorizeView Roles="Admin" Context="adminAuth">
                                 <Authorized>
-                                    <a class="home-button home-button-primary" href="/workorders">Workorders</a>
                                     <a class="home-button" href="/dashboard">Dashboard</a>
                                 </Authorized>
                             </AuthorizeView>
 
                             <AuthorizeView Roles="Admin,Leader" Context="leaderAuth">
                                 <Authorized>
+                                    <a class="home-button" href="/workorders">Workorders</a>
                                     <a class="home-button" href="/assignments">Assignments</a>
+                                    <a class="home-button" href="/meetings">Meeting Mode</a>
+                                    <a class="home-button" href="/kanban">Kanban Board</a>
                                     <a class="home-button" href="/followups">Follow-Up</a>
                                 </Authorized>
                             </AuthorizeView>
 
                             <AuthorizeView Roles="Admin,Leader,Viewer" Context="viewerAuth">
                                 <Authorized>
+                                    <a class="home-button home-button-primary" href="/my-work">My Work</a>
+                                    <a class="home-button" href="/reminders">Reminders</a>
                                     <a class="home-button" href="/employees">Employees</a>
                                 </Authorized>
                             </AuthorizeView>
@@ -46,6 +50,7 @@
                             <AuthorizeView Roles="Admin,Leader" Context="reportAuth">
                                 <Authorized>
                                     <a class="home-button" href="/reports">Reports</a>
+                                    <a class="home-button" href="/activity-history">Activity History</a>
                                 </Authorized>
                             </AuthorizeView>
 
@@ -203,7 +208,7 @@
         isViewer = user.IsInRole("Viewer");
 
         // Tenant data is only available to signed-in tenant users.
-        if (isSignedIn && !user.IsInRole("SuperUser"))
+        if (isSignedIn && (isAdmin || isLeader))
         {
             assignments = await Service.GetAssignmentsAsync();
             workorders = await Service.GetWorkordersAsync();
@@ -226,8 +231,7 @@
         OverdueAssignments = overdueAssignments;
         OpenWorkorders = openWorkorders;
 
-        // Placeholder for future follow-up tracking.
-        FollowUpsNeeded = 0;
+        FollowUpsNeeded = isAdmin || isLeader ? (await Service.GetFollowUpsAsync()).Count(item => item.Status != "Completed") : 0;
 
         // Show popup if there is anything requiring attention.
         ShowNotification =
@@ -264,7 +268,7 @@
             "Keep workorder status, department, assigned employee, and follow-up needs easy to review.",
             "feature-icon feature-icon-clipboard",
             "/workorders",
-            (isAdmin, _, _) => isAdmin),
+            (isAdmin, isLeader, _) => isAdmin || isLeader),
         new(
             "Manage Assignments",
             "Record assignments, leaders, priorities, due dates, notes, and current progress.",
@@ -277,6 +281,11 @@
             "feature-icon feature-icon-followup",
             "/followups",
             (isAdmin, isLeader, _) => isAdmin || isLeader),
+        new("My Work", "See tasks assigned to you and update their status.", "feature-icon feature-icon-list", "/my-work", (a,l,v) => a || l || v),
+        new("Reminders", "Review overdue work and upcoming deadlines.", "feature-icon feature-icon-followup", "/reminders", (a,l,v) => a || l || v),
+        new("Meeting Mode", "Record agendas, decisions and carry action items forward.", "feature-icon feature-icon-clipboard", "/meetings", (a,l,v) => a || l),
+        new("Kanban Board", "Organize assignments visually by status.", "feature-icon feature-icon-list", "/kanban", (a,l,v) => a || l),
+        new("Activity History", "See recent workspace changes and who made them.", "feature-icon feature-icon-report", "/activity-history", (a,l,v) => a || l),
         new(
             "View Reports",
             "Review open workorders, overdue assignments, and other summaries for leadership meetings.",

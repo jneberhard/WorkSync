@@ -1,0 +1,161 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using WorkSync.Data;
+using WorkSync.Models;
+using WorkSync.Services;
+
+// This executable is intended only for throwaway PostgreSQL instances.
+var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WORKSYNC_QA_CONNECTION"));
+if (connection.Host is not ("localhost" or "127.0.0.1" or "::1") ||
+    !(connection.Database?.StartsWith("worksync_qa", StringComparison.Ordinal) == true ||
+      connection.Database?.StartsWith("worksync_foundation", StringComparison.Ordinal) == true))
+    throw new Exception("Refusing to exercise anything except a local, dedicated QA database.");
+
+var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(connection.ConnectionString).Options;
+IDbContextFactory<ApplicationDbContext> factory = new TestFactory(options);
+await using var db = await factory.CreateDbContextAsync();
+await db.Database.EnsureCreatedAsync();
+var idA = Random.Shared.Next(5_000_000, 8_000_000);
+var idB = idA + 1;
+var suffix = Guid.NewGuid().ToString("N");
+var users = new List<ApplicationUser>();
+foreach (var tenantId in new[] { idA, idB })
+{
+    db.Tenants.Add(new Tenant { Id = tenantId, Name = $"QA {tenantId}", AdminEmail = $"admin-{tenantId}@example.com", IsApproved = true, IsActive = true });
+    foreach (var role in new[] { "Admin", "Leader", "Viewer" })
+    {
+        var identityRole = await db.Roles.SingleOrDefaultAsync(x => x.Name == role);
+        if (identityRole is null)
+        {
+            identityRole = db.Roles.Local.SingleOrDefault(x => x.Name == role);
+            if (identityRole is null)
+            {
+                identityRole = new IdentityRole(role) { NormalizedName = role.ToUpperInvariant() };
+                db.Roles.Add(identityRole);
+            }
+        }
+        var user = new ApplicationUser { Id = Guid.NewGuid().ToString(), TenantId = tenantId, IsApproved = true, EmailConfirmed = true, Email = $"{suffix}-{tenantId}-{role}@example.com", FirstName = "QA", LastName = role };
+        user.UserName = user.Email;
+        user.NormalizedEmail = user.Email.ToUpperInvariant();
+        user.NormalizedUserName = user.UserName.ToUpperInvariant();
+        db.Users.Add(user);
+        db.UserRoles.Add(new IdentityUserRole<string> { UserId = user.Id, RoleId = identityRole.Id });
+        users.Add(user);
+    }
+}
+await db.SaveChangesAsync();
+
+ClaimsPrincipal Principal(int tenant, string role, int? claimTenant = null)
+{
+    var user = users.Single(u => u.TenantId == tenant && u.LastName == role);
+    return new(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, user.Id),
+        new Claim("tenant_id", (claimTenant ?? tenant).ToString()), new Claim(ClaimTypes.Role, role) }, "qa"));
+}
+WorkSyncService Service(int tenant, string role, int? claimTenant = null) =>
+    new(factory, new TestAuth(Principal(tenant, role, claimTenant)), new HttpContextAccessor());
+
+var checkedCount = 0;
+void Check(bool condition, string name)
+{
+    if(!condition) throw new Exception("FAIL: " + name);
+    Console.WriteLine("PASS: " + name);
+    checkedCount++;
+}
+async Task Denied(Func<Task> action, string name)
+{
+    bool denied = false;
+    try { await action(); } catch (UnauthorizedAccessException) { denied = true; }
+    Check(denied, name);
+}
+
+using var a = Service(idA, "Admin");
+using var b = Service(idB, "Admin");
+using var leader = Service(idA, "Leader");
+using var viewer = Service(idA, "Viewer");
+var due = new DateTime(2026, 12, 29, 0, 0, 0, DateTimeKind.Unspecified);
+var order = new Workorder { TenantId = idB, Title = "QA dated workorder", Department = "QA", AssignedEmployee = "QA Leader", CreatedDate = due, DueDate = due.AddDays(1), CompletedDate = due.AddDays(2) };
+await a.AddWorkorderAsync(order);
+var assignment = new AssignmentItem { TenantId = idB, Title = "QA assigned", Description = "Sample", AssignedOwner = "QA Leader", Department = "QA", DueDate = due, CompletionDate = due.AddDays(1) };
+await a.AddAssignmentAsync(assignment);
+var confidential = new FollowUpItem { TenantId = idB, FollowUpItemTitle = "Private QA", AssignedOwner = "QA Admin", MeetingDate = due, DueDate = due.AddDays(1), IsConfidential = true };
+await a.AddFollowUpAsync(confidential);
+var member = new Member { TenantId = idB, FirstName = "QA", LastName = "Member", Email = $"{suffix}@example.com", ActiveStatus = false };
+await a.AddMemberAsync(member);
+
+var savedAssignment = (await a.GetAssignmentByIdAsync(assignment.Id))!;
+Check(savedAssignment.TenantId == idA && savedAssignment.DueDate == due && savedAssignment.DueDate.Kind == DateTimeKind.Utc && savedAssignment.CompletionDate == due.AddDays(1), "dated assignment persists and preserves calendar day, spoofed tenant ignored");
+var savedWorkorder = (await a.GetWorkordersAsync()).Single();
+Check(savedWorkorder.TenantId == idA && savedWorkorder.CreatedDate == due && savedWorkorder.DueDate == due.AddDays(1) && savedWorkorder.CompletedDate == due.AddDays(2), "all workorder dates persist");
+Check((await a.GetFollowUpByIdAsync(confidential.Id))!.MeetingDate == due && (await a.GetFollowUpByIdAsync(confidential.Id))!.DueDate == due.AddDays(1), "dated follow-up persists");
+Check((await a.GetMemberByIdAsync(member.Id))!.TenantId == idA, "employee tenant is server assigned");
+
+Check(!(await b.GetAssignmentsAsync()).Any() && await b.GetAssignmentByIdAsync(assignment.Id) is null, "assignment list and detail isolated");
+Check(!(await b.GetWorkordersAsync()).Any(), "workorder list isolated");
+Check(!(await b.GetFollowUpsAsync()).Any() && await b.GetFollowUpByIdAsync(confidential.Id) is null, "follow-up list and detail isolated");
+Check(!(await b.GetMembersAsync()).Any() && await b.GetMemberByIdAsync(member.Id) is null, "employee list and detail isolated");
+await b.UpdateAssignmentAsync(new AssignmentItem { Id = assignment.Id, Title = "Tampered" });
+await b.DeleteAssignmentAsync(assignment.Id);
+await b.UpdateWorkorderAsync(new Workorder { Id = order.Id, Title = "Tampered" });
+await b.DeleteWorkorderAsync(order.Id);
+await b.UpdateFollowUpAsync(new FollowUpItem { Id = confidential.Id, FollowUpItemTitle = "Tampered" });
+await b.DeleteFollowUpAsync(confidential.Id);
+await b.UpdateMemberAsync(new Member { Id = member.Id, LastName = "Tampered" });
+await b.DeleteMemberAsync(member.Id);
+Check((await a.GetAssignmentByIdAsync(assignment.Id))!.Title == "QA assigned" && (await a.GetWorkordersAsync()).Single().Title == "QA dated workorder" && (await a.GetFollowUpByIdAsync(confidential.Id))!.FollowUpItemTitle == "Private QA" && (await a.GetMemberByIdAsync(member.Id))!.LastName == "Member", "cross-tenant edits/deletes cannot change any existing record");
+
+savedAssignment.DueDate = due.AddDays(3);
+await leader.UpdateAssignmentAsync(savedAssignment);
+Check((await a.GetAssignmentByIdAsync(assignment.Id))!.DueDate == due.AddDays(3), "leader can edit dates");
+savedWorkorder.DueDate = due.AddDays(4);
+await leader.UpdateWorkorderAsync(savedWorkorder);
+Check((await leader.GetWorkordersAsync()).Single().DueDate == due.AddDays(4), "leader can edit workorder dates");
+confidential.DueDate = due.AddDays(5);
+await a.UpdateFollowUpAsync(confidential);
+Check((await a.GetFollowUpByIdAsync(confidential.Id))!.DueDate == due.AddDays(5), "follow-up edited date persists");
+Check(new CalendarExportService().CreateAssignmentCalendarFile((await a.GetAssignmentByIdAsync(assignment.Id))!).Contains("DTSTART;VALUE=DATE:20270101"), "calendar export preserves selected date across year boundary");
+
+Check(!(await leader.GetFollowUpsAsync()).Any() && await leader.GetFollowUpByIdAsync(confidential.Id) is null, "leader cannot list or retrieve private follow-up");
+await leader.DeleteFollowUpAsync(confidential.Id);
+Check(await a.GetFollowUpByIdAsync(confidential.Id) is not null, "leader cannot delete private follow-up");
+var publicFollowUp = new FollowUpItem { FollowUpItemTitle = "Leader follow-up", AssignedOwner = "QA Leader", DueDate = due, MeetingDate = due, IsConfidential = true };
+await leader.AddFollowUpAsync(publicFollowUp);
+Check(!publicFollowUp.IsConfidential && (await leader.GetFollowUpsAsync()).Count == 1, "leader can create only non-confidential follow-up");
+
+Check((await viewer.GetMembersAsync()).Count == 1 && (await viewer.GetMembersAsync()).Single().ActiveStatus, "viewer can read directory but not inactive status");
+await Denied(async () => { await viewer.GetAssignmentsAsync(); }, "viewer cannot retrieve all assignments");
+await Denied(async () => { await viewer.AddAssignmentAsync(new()); }, "viewer cannot create assignment");
+await Denied(async () => { await viewer.GetWorkordersAsync(); }, "viewer cannot retrieve workorders");
+await Denied(async () => { await viewer.GetFollowUpsAsync(); }, "viewer cannot retrieve follow-ups");
+await Denied(async () => { await viewer.DeleteMemberAsync(member.Id); }, "viewer cannot delete employee");
+using var forged = Service(idA, "Admin", idB);
+await Denied(async () => { await forged.GetAssignmentsAsync(); }, "tenant claim mismatch rejected");
+
+var tenant = await db.Tenants.SingleAsync(t => t.Id == idA);
+tenant.IsActive = false;
+await db.SaveChangesAsync();
+await Denied(async () => { await a.GetAssignmentsAsync(); }, "archived company immediately denied");
+tenant.IsActive = true;
+await db.SaveChangesAsync();
+var admin = users.Single(u => u.TenantId == idA && u.LastName == "Admin");
+admin.IsApproved = false;
+await db.SaveChangesAsync();
+await Denied(async () => { await a.GetAssignmentsAsync(); }, "revoked account immediately denied");
+admin.IsApproved = true;
+await db.SaveChangesAsync();
+await db.UserRoles.Where(x => x.UserId == admin.Id).ExecuteDeleteAsync();
+await Denied(async () => { await a.GetAssignmentsAsync(); }, "stale admin role immediately denied");
+
+Console.WriteLine($"{checkedCount} checks passed on the disposable local PostgreSQL database.");
+
+sealed class TestFactory(DbContextOptions<ApplicationDbContext> options) : IDbContextFactory<ApplicationDbContext>
+{
+    public ApplicationDbContext CreateDbContext() => new(options);
+}
+sealed class TestAuth(ClaimsPrincipal principal) : AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(principal));
+}

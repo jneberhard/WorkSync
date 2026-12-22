@@ -32,8 +32,7 @@
         </div>
 
         <div class="form-field">
-            <label>Assigned Owner</label>
-            <InputText @bind-Value="followUpForm.AssignedOwner" placeholder="Assigned Owner" />
+            <OwnerPicker @bind-Value="followUpForm.AssignedOwner" Label="Assigned owner" />
             <small class="text-muted">Who is responsible for this follow-up.</small>
         </div>
 

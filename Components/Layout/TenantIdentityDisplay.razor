@@ -45,11 +45,16 @@
             principal.IsInRole("Leader") ? "Leader" :
             principal.IsInRole("Viewer") ? "Viewer" : "User";
 
-        if (int.TryParse(principal.FindFirst("tenant_id")?.Value, out var tenantId))
+        tenant = null;
+        if (!principal.IsInRole("SuperUser"))
         {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            tenant = await db.Tenants.AsNoTracking()
-                .SingleOrDefaultAsync(item => item.Id == tenantId);
+            try
+            {
+                await using var db = await DbFactory.CreateDbContextAsync();
+                var access = await TenantAccess.RequireAsync(db, principal, "Admin", "Leader", "Viewer");
+                tenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(item => item.Id == access.TenantId);
+            }
+            catch (UnauthorizedAccessException) { isAuthenticated = false; }
         }
     }
 }

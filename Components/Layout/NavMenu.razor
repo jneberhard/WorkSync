@@ -56,7 +56,7 @@
         </AuthorizeView>
 
         @* Workorders*@
-        <AuthorizeView Roles="Admin">
+        <AuthorizeView Roles="Admin,Leader">
             <Authorized>
                 <div class="nav-item px-3">
                     <NavLink class="nav-link" href="workorders">
@@ -96,6 +96,20 @@
                         <span class="bi bi-members-nav-menu" aria-hidden="true"></span> Employees
                     </NavLink>
                 </div>
+            </Authorized>
+        </AuthorizeView>
+
+        <AuthorizeView Roles="Admin,Leader,Viewer">
+            <Authorized>
+                <div class="nav-item px-3"><NavLink class="nav-link" href="my-work"><span class="bi bi-list-check" aria-hidden="true"></span> My Work</NavLink></div>
+                <div class="nav-item px-3"><NavLink class="nav-link" href="reminders"><span class="bi bi-bell" aria-hidden="true"></span> Reminders</NavLink></div>
+            </Authorized>
+        </AuthorizeView>
+        <AuthorizeView Roles="Admin,Leader">
+            <Authorized>
+                <div class="nav-item px-3"><NavLink class="nav-link" href="meetings"><span class="bi bi-calendar-check" aria-hidden="true"></span> Meeting Mode</NavLink></div>
+                <div class="nav-item px-3"><NavLink class="nav-link" href="kanban"><span class="bi bi-kanban" aria-hidden="true"></span> Kanban Board</NavLink></div>
+                <div class="nav-item px-3"><NavLink class="nav-link" href="activity-history"><span class="bi bi-clock-history" aria-hidden="true"></span> Activity History</NavLink></div>
             </Authorized>
         </AuthorizeView>
 
@@ -212,11 +226,11 @@
         {
             var principal =
                 (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
-            if (int.TryParse(principal.FindFirst("tenant_id")?.Value, out var tenantId))
+            if (principal.IsInRole("Admin"))
             {
                 await using var db = await DbFactory.CreateDbContextAsync();
-                pendingCount = await db.Users.CountAsync(
-                    candidate => !candidate.IsApproved && candidate.TenantId == tenantId);
+                var access = await TenantAccess.RequireAsync(db, principal, "Admin");
+                pendingCount = await db.Users.CountAsync(candidate => !candidate.IsApproved && candidate.TenantId == access.TenantId);
             }
             else
             {

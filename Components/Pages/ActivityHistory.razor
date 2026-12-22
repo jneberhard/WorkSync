@@ -1,0 +1,85 @@
+@page "/activity-history"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin,Leader")]
+@inject ActivityHistoryService History
+
+<PageTitle>Activity History</PageTitle>
+<h1>Activity History</h1>
+<p>Review recent changes in your company, including who made the change and when. Up to 250 matching events are shown, newest first.</p>
+<p class="small text-muted">History starts when this feature is enabled. Times are UTC; confidential follow-up history is available only to administrators.</p>
+<div class="form-grid">
+    <label>Record type
+        <select class="form-select" @bind="kind" @bind:after="LoadAsync">
+            <option value="">All types</option>
+            @foreach (var name in new[] { "Assignment", "Workorder", "Follow-up", "Employee", "Meeting", "Meeting action" })
+            {
+                <option value="@name">@name</option>
+            }
+        </select>
+    </label>
+    <label>Action
+        <select class="form-select" @bind="action" @bind:after="LoadAsync">
+            <option value="">All actions</option>
+            <option>Created</option>
+            <option>Updated</option>
+            <option>Deleted</option>
+        </select>
+    </label>
+    <button type="button" class="btn-secondary" @onclick="LoadAsync" disabled="@loading">Refresh</button>
+</div>
+@if (loading)
+{
+    <p role="status">Loading activity history…</p>
+}
+else if (error is not null)
+{
+    <p role="alert">@error</p>
+}
+else if (entries.Count == 0)
+{
+    <p>No matching activity yet.</p>
+}
+else
+{
+    <div style="overflow-x:auto; max-width:100%">
+        <table class="table">
+            <caption class="visually-hidden">Recent company activity</caption>
+            <thead><tr><th scope="col">Time (UTC)</th><th scope="col">User</th><th scope="col">Record</th><th scope="col">Action</th><th scope="col">Changes</th></tr></thead>
+            <tbody>
+                @foreach (var entry in entries)
+                {
+                    <tr>
+                        <td>@entry.OccurredAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>@entry.ActorName</td>
+                        <td>
+                            <strong>@entry.ItemType</strong>
+                            @if (entry.ItemId.HasValue) { <span> #@entry.ItemId</span> }
+                            @if (!string.IsNullOrEmpty(entry.ItemLabel)) { <div>@entry.ItemLabel</div> }
+                        </td>
+                        <td>@entry.Action</td>
+                        <td>@entry.Changes</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private string kind = "", action = "";
+    private List<ActivityEntry> entries = [];
+    private bool loading;
+    private string? error;
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+        entries = [];
+        try { entries = await History.GetRecentAsync(kind, action); }
+        catch (UnauthorizedAccessException) { error = "You do not have access to company activity."; }
+        catch (Exception) { error = "Activity history could not be loaded. Please try again."; }
+        finally { loading = false; }
+    }
+}

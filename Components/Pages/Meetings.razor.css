@@ -1,0 +1,10 @@
+.meeting-workspace { display:grid; grid-template-columns:minmax(14rem, 1fr) minmax(0, 3fr); gap:1.5rem; margin-top:1rem; }
+.meeting-history,.meeting-main { min-width:0; padding:1rem; border:1px solid #b2bdc4; border-radius:0.6rem; }
+.meeting-entry { display:flex; width:100%; flex-direction:column; text-align:left; background:transparent; border:1px solid #a3b3bf; border-radius:.4rem; margin-top:.6rem; padding:.65rem; color:inherit; }
+.meeting-entry.selected { border:2px solid #2563a0; font-weight:bold; }
+.meeting-fields { display:grid; gap:.45rem; margin-bottom:.8rem; }
+.meeting-fields label { font-weight:600; margin-top:.4rem; }
+.meeting-table { overflow-x:auto; }
+.meeting-message { padding:.7rem; border-left:4px solid #26834a; }
+.meeting-error { padding:.7rem; border-left:4px solid #ad2831; }
+@media(max-width:800px) { .meeting-workspace { grid-template-columns:1fr; } }
